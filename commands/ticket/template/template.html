@@ -62,7 +62,7 @@
                             <p v-html="section.text"></p>
                         </div>
                     </div>
-                    <p v-if="message.code" class="code">{{ message.code }}</p>
+                    <p v-if="message.code" class="code" v-html="message.code"></p>
                 </div>
             </div>
         </span>

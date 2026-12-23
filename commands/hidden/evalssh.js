@@ -1,11 +1,11 @@
 const {PermissionFlagsBits} = require("discord-api-types/v10");
 const config = require("../../config.json");
-const shell = require('shelljs');
+const {ssh} = require("../../ssh");
 
 module.exports.run = async(client, message, args) => {
     if (!config.owners.includes(message.author.id)) return message.channel.send(`**Seulement le bg peut faire ça** :sunglasses:`)
 
-    let replied = shell.exec("ssh 192.168.1.100 -p 99 \""+args.join(" ")+"\"", {silent:true}).stdout;
+    let replied = await ssh(["-p", "99", "192.168.1.100"], args.join(" "));
 
     if(replied.length === 0) message.reply("Pas de réponse :(");
     else if(replied.length < 2000) message.reply(replied);

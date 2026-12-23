@@ -45,7 +45,7 @@ function buildPayload(message, results, page, totalPages, mentionId)
 
     let start = page * PAGE_SIZE;
     let pageResults = results.slice(start, start + PAGE_SIZE);
-    let content = pageResults.map(r => `${r.name} [${r.id}](https://transcripts.histeria.fr/${r.id})`).join('\n');
+    let content = pageResults.map(r => `${r.name || 'Ticket'} : [transcript](https://transcripts.histeria.fr/${r.id})`).join('\n');
     if(!content) content = 'Aucun transcript sur cette page';
 
     let d = new Date();
@@ -58,12 +58,7 @@ function buildPayload(message, results, page, totalPages, mentionId)
                 icon_url: config.imageURL,
                 text: "@Histeria " + d.getFullYear()
             },
-            fields: [
-                {
-                    name: who,
-                    value: content.length > 1024 ? content.slice(0, 1021) + '...' : content
-                }
-            ],
+            description: `**${who}**\n${content}`,
         }]
     };
     if(totalPages > 1) payload.components = [buildRow(page, totalPages)];

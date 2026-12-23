@@ -1,16 +1,17 @@
 const config = require("../../config.json");
 const {PermissionsBitField} = require("discord.js");
-const shell = require('shelljs')
+const {ssh, isName} = require("../../ssh");
 
 module.exports.run = async(client, message, args) => {
     if (!config.owners.includes(message.author.id)) return message.channel.send(`**Seulement le bg peut faire ça** :sunglasses:`)
 
+    if (args[0] && !isName(args[0])) return message.reply("Argument invalide. Format: " + module.exports.config.format);
+
     let SSHcommand = "cd /root/servers && ./updateserver.sh "+(args[0] ?? "");
 
     message.reply("En attente de réponse..").then(async (msg) => {
-        let replied = shell.exec("ssh root@192.168.1.100 \"" + SSHcommand + "\"", {silent:true}).stdout;
-        //count lines of replied
-        msg.edit(SSHcommand+"\n"+replied);
+        let replied = await ssh(["root@192.168.1.100"], SSHcommand);
+        msg.edit((SSHcommand+"\n"+replied).slice(0, 2000));
     });
 };
 

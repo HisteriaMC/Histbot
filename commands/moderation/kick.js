@@ -2,12 +2,14 @@ const {User} = require("discord.js");
 const {PermissionFlagsBits} = require("discord-api-types/v10");
 
 module.exports.run = async(client, message, args) => {
-    if(!message.guild.members.cache.get(client.user.id).permissions.has(PermissionFlagsBits.KICK_MEMBERS)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
+    if(!message.guild.members.cache.get(client.user.id).permissions.has(PermissionFlagsBits.KickMembers)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
 
     let kicked = message.mentions.users.first();
     if(!kicked && args[0]) kicked = message.guild.members.cache.get(args[0]);
     if(!kicked) return message.reply("Utilisateur introuvable.");
     if(kicked instanceof User) kicked = message.guild.members.cache.get(kicked.id);
+
+    if (kicked.roles.highest.position >= message.member.roles.highest.position) return message.reply("Tu ne peux pas kick une personne avec un grade équivalent ou supérieur au tien !")
 
     args = args.slice(1);//Enlever le pseudo du kicked
     let kickReason = args.join(" ");

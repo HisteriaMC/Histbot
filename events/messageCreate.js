@@ -1,8 +1,5 @@
 const config = require("../config.json");
-const Reverso = require("reverso-api");
 const {PermissionFlagsBits, ChannelType} = require("discord-api-types/v10");
-const {FRENCH} = require("reverso-api/src/enums/languages");
-const reverso = new Reverso();
 const prefix = config.prefix;
 let lastxp = {};
 let lastcount;
@@ -15,7 +12,6 @@ module.exports = (client, message) => {
     helpping(client, message);
     xp(client, message);
     counting(client, message);
-    checkSpelling(client, message);
     //eventPicasso(client, message);
 
     if (!message.content.startsWith(prefix)) {
@@ -27,7 +23,7 @@ module.exports = (client, message) => {
     let command = args.shift().toLowerCase();
     let cmd = client.commands.get(command);
 
-    if (!cmd) return;
+    if (!cmd || !message.member) return; //webhooks have no member, so no permissions to check
     let conf = cmd.config;
     if (conf.permission && !message.member.permissions.has(conf.permission)) return message.reply("Vous n'avez pas la permission d'utiliser cette commande");
     if (conf.needed_args && conf.needed_args > args.length) return message.reply("Il manque un argument. Format: "+config.prefix + conf.format)
@@ -38,7 +34,9 @@ module.exports = (client, message) => {
         && !conf.bypassChannel) return;
     if (conf.delete) message.delete();
 
-    cmd.run(client, message, args);
+    Promise.resolve()
+        .then(() => cmd.run(client, message, args))
+        .catch(error => console.error("Commande " + conf.name + " :", error));
 };
 
 function autorespond (client, message){
@@ -105,7 +103,8 @@ async function counting(client, message) {
                 //ban time depends on lastcount
                 let timestamp = Math.floor((Date.now() / 1000) + (lastcount * 3600 * 3) + 86400); //86400 of default ban + 3 hours/count
 
-                await message.member.send("Vous avez été banni jusqu'au <t:"+timestamp+":f> (<t:"+timestamp+":R>) du channel de comptage car vous ne savez pas compter..");
+                message.member.send("Vous avez été banni jusqu'au <t:"+timestamp+":f> (<t:"+timestamp+":R>) du channel de comptage car vous ne savez pas compter..")
+                    .catch(() => console.log("Impossible de dm le banni du comptage"));
                 message.channel.send("On recommence à 0 à cause de <@"+message.author.id+"> on était à "+lastcount +", il a été banni du salon jusqu'au <t:"+timestamp+":f> (<t:"+timestamp+":R>)");
                 client.mysqldiscord.execute("INSERT INTO `countBanned` (user, expire, failed_at) VALUES(?, ?, ?);", [message.author.id, timestamp, lastcount]);
             } else message.channel.send("On recommence à 0 à cause de <@"+message.author.id+"> on était à "+lastcount);
@@ -161,94 +160,3 @@ function xp (client, message){ //Inspired from https://github.com/Androz2091/Atl
         reason: 'Thread pour réaction à l\'item',
     });
 }*/
-
-function checkSpelling(client, message){
-    if(message.author.bot) return;
-    if(!message.content) return;
-    if(message.content[0].match(/[!+?\->]/)) return;
-    let content = message.content.replace(/<a*:[^:\s]*(?:[^:\s]*)*:\d+>/g, '')
-        .replace(/(http|ftp|https):\/\/([\w_-]+(?:\.[\w_-]+)+)([\w.,@?^=%&:\/~+#-]*[\w@?^=%&\/~+#-])/g, '')
-        .replace(/<#[0-9]+>/g, '').replace('?', '');
-    if(!content) return;
-
-    if(message.channel.id === config.checkSpellingChannel) {
-        reverso.getSpellCheck(content, FRENCH, (err, response) => {
-            if (err) throw err;
-            if (!response) throw "No response from Reverso";
-            response = response.corrections;
-            if (response.length <= 0) return;
-            let fieldsOfFields = [[]];
-            let size = 0;
-            response.forEach(suggestion => {
-                let matchs = suggestion.explanation.match(/#![^#]*#\$/g);
-                let first;
-                if(matchs) {
-                    matchs.forEach(match => {
-                        let word = match.replace('#!', '').replace('#$', '');
-                        if(!first) first = word;
-                        suggestion.explanation = suggestion.explanation.replace(match, word !== '' ? "**"+word+"**" : '');
-                    });
-                    let full = switchTypeSpelling(suggestion.type)+"  ->  __"+first+"__"+suggestion.explanation;
-                    size += full.length;
-                    if(size > 5000){
-                        fieldsOfFields.push([]);
-                        size = full.length;
-                    }
-                    fieldsOfFields[fieldsOfFields.length - 1].push({
-                        name: switchTypeSpelling(suggestion.type)+"  ->  __"+first+"__", // /#![^#]*#\$/
-                        value: suggestion.explanation
-                    })
-                }
-
-            });
-            let count = 0;
-            let content = message.content.length < 1000 ? message.content : "Message trop long" ;
-            fieldsOfFields.forEach(field => {
-                if(count === 0){
-                    message.channel.send({
-                        embeds: [{
-                            color: config.color,
-                            title: `Message de **${message.author.tag}**`,
-                            description: ">>> " + content,
-                            thumbnail: {
-                                url: message.member.displayAvatarURL
-                            },
-                            fields: field,
-                            footer: {
-                                text: `Suggestions de corrections pour ${message.author.tag}`,
-                                image: message.author.icon_url
-                            }
-                        }]
-                    })
-                } else {
-                    message.channel.send({
-                        embeds: [{
-                            color: config.color,
-                            title: `Message de **${message.author.tag}** partie ` + (count + 1),
-                            thumbnail: {
-                                url: message.member.displayAvatarURL
-                            },
-                            fields: field,
-                            footer: {
-                                text: `Suggestions de corrections pour ${message.author.tag}`,
-                                image: message.author.icon_url
-                            }
-                        }]
-                    })
-                }
-                count++;
-            })
-        }).catch(err => {
-            message.react("❌");
-            console.error(err);
-        });
-    }
-}
-function switchTypeSpelling(type){
-    switch(type){
-        case 'Grammar': return 'Grammaire';
-        case 'Spelling': return 'Orthographe';
-        case 'Punctuation': return "Ponctuation";
-        default: return type;
-    }
-}

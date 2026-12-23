@@ -198,4 +198,11 @@ process.on('uncaughtException', function (exception) {
     console.log(exception)
     exitHandler({exit: true}, exception.message+"\n"+exception.stack);
 }); //ERreur non log
+
+//A promise nobody caught (message already deleted, closed DMs...) must not stop the bot, any
+//member of any server can cause one. Losing mysql still does: restarting is how it reconnects.
+process.on('unhandledRejection', function (error) {
+    console.error(error);
+    if (error?.fatal) exitHandler({exit: true}, error.message);
+});
 start();

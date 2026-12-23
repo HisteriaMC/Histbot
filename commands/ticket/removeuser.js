@@ -1,6 +1,7 @@
 const moment = require("moment");
 moment.locale("fr");
 const config = require("../../config.json");
+const {PermissionFlagsBits} = require("discord-api-types/v10");
 
 module.exports.run = async(client, message, args) => {
     if (!message.channel.parent || !config.tickets.allChannels.includes(message.channel.parent.id)) return message.reply("Cette commande est à exécuter dans un ticket.");
@@ -26,5 +27,7 @@ module.exports.config = {
     alias: ["remove", "removeusr", "deleteuser", "delete", "deleteusr"],
     canBeUseByBot: false,
     category: "Ticket",
-    bypassChannel: true
+    needed_args: 1,
+    bypassChannel: true,
+    permission: PermissionFlagsBits.ManageMessages
 };
