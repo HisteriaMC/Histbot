@@ -1,6 +1,6 @@
 const {execFile} = require("child_process");
 
-//Runs reboot, resetminage or updateserver on the game server and resolves to what it printed.
+//Runs reboot, resetminage, updateserver or deploy on the game server and resolves to what it printed.
 //The key of the bot only opens /usr/local/sbin/histbot-gate over there, which checks the
 //arguments and refuses anything else.
 function gameServer(...command) {
