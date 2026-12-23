@@ -1,8 +1,11 @@
 const config = require('../../config.json');
 
 module.exports.run = async(client, message, args) => {
-    const d = new Date(), top = await client.xpapi.getTop(args[0] ?? 10);
-    if ((args[0] ?? 10) > 50) return message.reply("Taille du top demandée trop grande")
+    //A negative size would return nearly everyone, each of them fetched one by one
+    const max = Number(args[0] ?? 10);
+    if (!Number.isInteger(max) || max < 1 || max > 50) return message.reply("La taille du top doit être entre 1 et 50")
+
+    const d = new Date(), top = await client.xpapi.getTop(max);
     let description = '';
 
     for (const [key, user] of Object.entries(top)) {

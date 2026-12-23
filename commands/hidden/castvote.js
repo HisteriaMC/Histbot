@@ -1,11 +1,14 @@
 const config = require("../../config.json");
 const hidden = require("../../hidden.json");
+const {PermissionFlagsBits} = require("discord-api-types/v10");
 const fetch = (...args) => import('node-fetch').then(module => module.default(...args))
 
 module.exports.run = async(client, message) => {
     if(message){
         message.delete().catch(()=>{});
-        if(!message.member.permissions.has("KICK_MEMBERS")) return;
+        //It posts on the main server, so being staff on any other server is not enough
+        if(!hidden.rcon.servers.includes(message.guild.id)) return;
+        if(!message.member.permissions.has(PermissionFlagsBits.KickMembers)) return;
         //if(!message.member.isBot) return;
     }
 
@@ -49,7 +52,7 @@ module.exports.run = async(client, message) => {
     client.guilds.cache.get(config.serverId).channels.cache.get(config.castVote)
         .send({ content: "<@&"+config.voteRole+">", embeds })
         .then(newmsg => newmsg.crosspost())
-        .catch(() => console.err("Erreur lors du get du salon de vote"));
+        .catch(() => console.error("Erreur lors du get du salon de vote"));
 
 };
 

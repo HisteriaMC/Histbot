@@ -42,7 +42,7 @@ module.exports.run = async(client, message, args) => {
             },
             {
                 name: "Money",
-                value: (await getMoney(client.mysqlingame, username)) + "$",
+                value: (await getMoney(client.mysqlingame, username) ?? 0) + "$",
                 inline: true
             },
             {
@@ -107,7 +107,10 @@ async function getMoney(mysql, player) {
                 return;
             }
 
-            if (!results || !results[0]) resolve(null);
+            if (!results || !results[0]) {
+                resolve(null);
+                return;
+            }
             resolve(results[0].money);
         })
     })
