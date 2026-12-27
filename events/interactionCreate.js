@@ -1,7 +1,16 @@
+const {MessageFlags} = require("discord-api-types/v10");
 const config = require("../config.json");
+const survey = require("../survey");
 //const {InteractionType} = require("discord-api-types");
 
 module.exports = (client, interaction) => {
+    //The other buttons and menus are handled by the command that sent them
+    if (interaction.customId?.startsWith("survey:")) {
+        survey.onInteraction(client, interaction).catch(error => {
+            console.error("Sondage :", error);
+            if (!interaction.replied && !interaction.deferred) interaction.reply({content: "Une erreur est survenue, réessaie dans un instant.", flags: MessageFlags.Ephemeral}).catch(() => {});
+        });
+    }
     /*if(interaction.member.id === client.user.id) return;
     if (interaction.channel.type === 'DM') return;
     if (interaction.type !== InteractionType.ApplicationCommand) return;
