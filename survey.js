@@ -1,7 +1,7 @@
 const {ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle} = require("discord.js");
 const config = require("./config.json");
 
-//The survey opened by the sondage command. Everything is in the database, so it goes on and closes on time
+//The survey opened by the survey command. Everything is in the database, so it goes on and closes on time
 //whatever happens to the bot. The answers are saved as they are given, only those that were sent are counted.
 
 const HOUR = 3600;
@@ -158,7 +158,7 @@ async function closeExpired(client) {
     for (const survey of rows) {
         await close(client, survey);
         let {sent} = await results(client, survey);
-        await client.log(`Le sondage est terminé, ${sent.length} réponse(s). Pour les lire : \`${config.prefix}sondage resultats\``, "staff");
+        await client.log(`Le sondage est terminé, ${sent.length} réponse(s). Pour les lire : \`${config.prefix}survey results\``, "staff");
     }
 }
 
@@ -321,7 +321,7 @@ async function resultsMessage(client, survey) {
 
     let links = await query(client.mysqlingame, "SELECT `discord`, `player` FROM `discord_link` WHERE `discord` IN (?)", [sent.map(answers => answers.user)]);
     let csv = toCsv(sent, new Map(links.map(row => [row.discord, row.player])));
-    return {embeds: [embed], files: [new AttachmentBuilder(Buffer.from(csv), {name: `sondage-${survey.id}.csv`})]};
+    return {embeds: [embed], files: [new AttachmentBuilder(Buffer.from(csv), {name: `survey-${survey.id}.csv`})]};
 }
 
 module.exports = {HOUR, CHOICES, TEXTS, start, open, close, closeExpired, current, last, onInteraction, resultsMessage};

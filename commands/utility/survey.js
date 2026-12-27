@@ -11,16 +11,16 @@ module.exports.run = async(client, message, args) => {
 
     let running = await survey.current(client);
     switch (args.shift()) {
-        case "ouvrir": case "open":
-            if (running) return message.reply(`Un sondage est déjà ouvert dans <#${running.channel}> jusqu'au <t:${running.closes_at}:f>. Pour l'arrêter : \`${config.prefix}sondage fermer\``);
+        case "open":
+            if (running) return message.reply(`Un sondage est déjà ouvert dans <#${running.channel}> jusqu'au <t:${running.closes_at}:f>. Pour l'arrêter : \`${config.prefix}survey close\``);
             return open(client, message, args);
 
-        case "fermer": case "close":
+        case "close":
             if (!running) return message.reply("Aucun sondage ouvert");
             await survey.close(client, running);
             return message.reply("Sondage fermé");
 
-        case "resultats": case "résultats": case "results": {
+        case "results": {
             //The answers name their authors
             if (message.guild.id !== config.staffServerId) return message.reply("Les résultats ne se lisent que sur le serveur staff");
             let last = await survey.last(client);
@@ -30,7 +30,7 @@ module.exports.run = async(client, message, args) => {
 
         default:
             return message.reply("Format : " + config.prefix + module.exports.config.format +
-                "\nPar défaut 7 jours, dans ce salon. Exemple : `" + config.prefix + "sondage ouvrir 5j #annonces code=moncode`" +
+                "\nPar défaut 7 jours, dans ce salon. Exemple : `" + config.prefix + "survey open 5d #annonces code=moncode`" +
                 "\nLe code cadeau doit déjà exister en jeu, il est donné à ceux qui ont répondu.");
     }
 };
@@ -42,13 +42,13 @@ async function open(client, message, args) {
 
     for (const arg of args) {
         let match;
-        if ((match = arg.match(/^(\d{1,4})(h|j|d)$/i))) hours = parseInt(match[1]) * (match[2].toLowerCase() === "h" ? 1 : 24);
+        if ((match = arg.match(/^(\d{1,4})(h|d|j)$/i))) hours = parseInt(match[1]) * (match[2].toLowerCase() === "h" ? 1 : 24);
         else if ((match = arg.match(/^<#(\d+)>$/))) channel = await client.channels.fetch(match[1]).catch(() => null);
         else if ((match = arg.match(/^code=([\w-]{1,50})$/i))) gift = match[1];
-        else return message.reply(`Je ne comprends pas \`${arg.replaceAll("`", "")}\`. Exemple : \`${config.prefix}sondage ouvrir 5j #annonces code=moncode\``);
+        else return message.reply(`Je ne comprends pas \`${arg.replaceAll("`", "")}\`. Exemple : \`${config.prefix}survey open 5d #annonces code=moncode\``);
     }
 
-    if (hours < 1 || hours > MAX_HOURS) return message.reply("La durée va de 1h à 30j");
+    if (hours < 1 || hours > MAX_HOURS) return message.reply("La durée va de 1h à 30d");
     if (!channel || ![config.serverId, config.staffServerId].includes(channel.guild?.id)
         || ![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type)) return message.reply("Salon introuvable");
 
@@ -62,10 +62,9 @@ async function open(client, message, args) {
 }
 
 module.exports.config = {
-    name: "sondage",
+    name: "survey",
     description: "Ouvrir pour un temps limité le sondage sur la prochaine version, et lire les réponses",
-    format: "sondage <ouvrir [durée] [#salon] [code=...]/fermer/resultats>",
-    alias: ["survey"],
+    format: "survey <open [durée] [#salon] [code=...]/close/results>",
     canBeUseByBot: false,
     category: "hidden",
     needed_args: 0,
