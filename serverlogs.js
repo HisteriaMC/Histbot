@@ -520,18 +520,18 @@ function onMemberRemove(client, guild, {user}) {
 function onMemberUpdate(client, guild, data) {
     let member = guild.members.cache.get(data.user.id);
     if (!member || member.partial) return;
-    let about = {about: data.user.id, raw: data.user, sections: [], ids: [["utilisateur", data.user.id]]};
+    let about = () => ({about: data.user.id, raw: data.user, sections: [], ids: [["utilisateur", data.user.id]]}); //Each record changes its own arrays
 
     if ("premium_since" in data && Boolean(data.premium_since) !== Boolean(member.premiumSinceTimestamp)) {
         add({
-            ...about, type: "boost", title: data.premium_since ? "nouveau boost" : "fin du boost", color: BLUE,
+            ...about(), type: "boost", title: data.premium_since ? "nouveau boost" : "fin du boost", color: BLUE,
             text: data.premium_since ? "@ booste le serveur" : "@ ne booste plus le serveur"
         });
     }
 
     let old = member.roles.cache.map(role => role.id).filter(id => id !== guild.id);
     let added = data.roles.filter(id => !old.includes(id)), removed = old.filter(id => !data.roles.includes(id));
-    if (added.length || removed.length) add({...about, type: "roles", user: data.user.id, guild, added, removed});
+    if (added.length || removed.length) add({...about(), type: "roles", user: data.user.id, guild, added, removed});
 }
 
 function onVoiceState(client, guild, data) {
