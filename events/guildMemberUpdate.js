@@ -1,9 +1,11 @@
 const config = require("../config.json");
 const mcutil = require('minecraft-server-util');
 const linkmanager = require("../linkmanager");
+const sanctions = require("../sanctions");
 
 module.exports = (client, oldMember, member) => {
     boost(client, oldMember, member);
+    sanctions.onMemberUpdate(client, oldMember, member).catch(error => console.error("Sanctions :", error));
 
     if (member.pending || !oldMember.pending) return; //not accepted rules yet or already accepted
     if(member.guild.id === config.serverId) mcutil.statusBedrock('192.168.1.42', {port: config.port, enableSRV: true, timeout: 5000})

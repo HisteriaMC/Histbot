@@ -1,13 +1,19 @@
 const {MessageFlags} = require("discord-api-types/v10");
 const config = require("../config.json");
 const survey = require("../survey");
+const sanctions = require("../sanctions");
+const privatevoice = require("../privatevoice");
 //const {InteractionType} = require("discord-api-types");
+
+//First part of the customId
+const handlers = {survey: survey, sanction: sanctions, voice: privatevoice};
 
 module.exports = (client, interaction) => {
     //The other buttons and menus are handled by the command that sent them
-    if (interaction.customId?.startsWith("survey:")) {
-        survey.onInteraction(client, interaction).catch(error => {
-            console.error("Sondage :", error);
+    let handler = handlers[interaction.customId?.split(":")[0]];
+    if (handler) {
+        handler.onInteraction(client, interaction).catch(error => {
+            console.error("Interaction " + interaction.customId + " :", error);
             if (!interaction.replied && !interaction.deferred) interaction.reply({content: "Une erreur est survenue, réessaie dans un instant.", flags: MessageFlags.Ephemeral}).catch(() => {});
         });
     }

@@ -19,6 +19,21 @@
     ],
 
     "welcome": "1521386179289677965",
+    "autoRole": "792840438158983169",
+
+    "serverLogs": "1521383354044514364",
+
+    "privateVoice": {
+        "creator": "1521632522449191012",
+        "locked": true
+    },
+
+    "appeal": {
+        "url": "https://histeria.fr/appeal",
+        "host": "192.168.1.101",
+        "port": 3004,
+        "proxy": "192.168.1.103"
+    },
 
     "counting": "1521385361614442587",
     "countBannedRole": "1014503586694176868",

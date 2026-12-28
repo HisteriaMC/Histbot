@@ -6,12 +6,13 @@ const { Client } = require('discord.js');
 //jsdom brings another version of undici, which takes over the requests of discord.js and refuses its files.
 //With an agent from its own version, discord.js no longer depends on the shared one.
 const { Agent } = require('module').createRequire(require.resolve('discord.js'))('undici');
-const client = new Client({ intents: 38479, rest: { agent: new Agent() } }); //38734 https://discord-intents-calculator.vercel.app/
+const client = new Client({ intents: 38607, rest: { agent: new Agent() } }); //38734 https://discord-intents-calculator.vercel.app/
 const fs = require('fs');
 const mysql = require('mysql2');
 const config = require("./config.json");
 const hidden = require("./hidden.json");
 const xpmanager = require("./xpmanager");
+const serverlogs = require("./serverlogs");
 const path = require("path");
 
 //let commandstoregister = [];
@@ -52,6 +53,8 @@ async function start() {
         });
         console.log(`${f.length} events chargés`);
     });
+
+    serverlogs.register(client);
 
     await client.login(hidden.token).catch(error => console.log("Erreur de connexion : " + error));
     await loadcommands();

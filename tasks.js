@@ -4,6 +4,8 @@ const config = require('./config.json');
 const hidden = require('./hidden.json');
 const linkmanager = require('./linkmanager');
 const survey = require('./survey');
+const sanctions = require('./sanctions');
+const privatevoice = require('./privatevoice');
 const fetch = (...args) => import('node-fetch').then(({default: fetch}) => fetch(...args));
 
 class run {
@@ -172,6 +174,8 @@ class run {
         //Installs its own interval once, ready can fire again after a reconnection
         linkmanager.start(client).catch(err => console.error("Démarrage du module de liaison : " + err));
         survey.start(client).catch(err => console.error("Démarrage du sondage : " + err));
+        sanctions.start(client).catch(err => console.error("Démarrage des sanctions : " + err));
+        privatevoice.start(client).catch(err => console.error("Démarrage des vocaux privés : " + err));
         setInterval(() => {this.checkideas()}, 120 * 1000); //2 min
         setInterval(() => {client.xpapi.save()}, 600 * 1000); //10 min
         setInterval(() => {this.vote()}, 900 * 1000); //15 min
