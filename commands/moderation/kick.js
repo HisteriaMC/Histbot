@@ -1,4 +1,5 @@
 const {User} = require("discord.js");
+const {emote} = require("../../sanctions");
 const {PermissionFlagsBits} = require("discord-api-types/v10");
 
 module.exports.run = async(client, message, args) => {
@@ -16,12 +17,12 @@ module.exports.run = async(client, message, args) => {
     if(!kickReason) kickReason = "Aucune raison fournie";
     if(!kicked.kickable) return message.reply(`Je ne peut pas ban <@${kicked.id}> parce que c'est une personne plus puissante que moi :sob:`)
 
-    await kicked.send(`Vous avez été kick du serveur **${message.guild.name}** par **${message.author.username}** pour **${kickReason}** <:JeuMeuBanneu:740126520533844049>`)
+    await kicked.send(`Vous avez été kick du serveur **${message.guild.name}** par **${message.author.username}** pour **${kickReason}** ${emote(client, "<:JeuMeuBanneu:740126520533844049>", "👢")}`)
         .catch(error => {console.log("Impossible de dm le kick "+message.guild.name+" erreur : "+error)})
 
     setTimeout(() => {
         kicked.kick({reason: "Bot Histeria | " + kickReason}).then(member => {
-        message.reply(`<:JeuMeuBanneu:740126520533844049> **${member.user.username}** a bien été kick par **${message.author.username}** pour **${kickReason}**.`);
+        message.reply(`${emote(client, "<:JeuMeuBanneu:740126520533844049>", "👢")} **${member.user.username}** a bien été kick par **${message.author.username}** pour **${kickReason}**.`);
     }) .catch(err => {
         message.reply(`Désolé ${message.author} je ne peux pas kick cette personne parce que : ${err}`);
     })}, 2000);

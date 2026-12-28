@@ -144,9 +144,9 @@ function auditReason(sanction, moderator) {
 
 //Replaces the active sanction of the same type. Without the database the sanction has no id: it can be applied
 //but will not end by itself. Active before it is really applied, so that a crash in between can't make it permanent
-async function open(client, type, member, moderator, seconds, reason) {
+async function open(client, type, guild, user, moderator, seconds, reason) {
     let sanction = {
-        id: null, guild: member.guild.id, user: member.id, type: type, reason: reason, moderator: moderator.id,
+        id: null, guild: guild.id, user: user.id, type: type, reason: reason, moderator: moderator.id,
         created_at: now(), applied_at: now(), expire: seconds ? now() + seconds : null, token: crypto.randomBytes(16).toString("hex")
     };
 
@@ -177,11 +177,16 @@ async function cancel(client, sanction) {
     if (sanction.id) await closeOne(client, sanction).catch(error => console.error("Annulation de la sanction " + sanction.id + " : " + error.message));
 }
 
-//Returns false when the member can't receive it
-async function warn(member, sanction, moderator) {
+//The bot can only use the emotes of the servers it is in, the others are shown as :name:
+function emote(client, custom, fallback) {
+    return client.emojis.cache.get(custom.match(/\d{17,20}/)[0])?.available ? custom : fallback;
+}
+
+//Returns false when they can't receive it
+async function warn(guild, user, sanction, moderator) {
     let ban = sanction.type === "ban";
-    let content = `Vous avez été ${ban ? "banni" : "mute"} du serveur **${member.guild.name}** par **${moderator.username}** pour **${cut(sanction.reason, 1000)}**` +
-        (ban ? " <a:banhammer:784899600473260042>" : "") +
+    let content = `Vous avez été ${ban ? "banni" : "mute"} du serveur **${guild.name}** par **${moderator.username}** pour **${cut(sanction.reason, 1000)}**` +
+        (ban ? " " + emote(user.client, "<a:banhammer:784899600473260042>", "🔨") : "") +
         (sanction.expire ? `\nFin : <t:${sanction.expire}:f> (<t:${sanction.expire}:R>)` : "\nDurée : définitif");
 
     let components = [];
@@ -195,18 +200,18 @@ async function warn(member, sanction, moderator) {
     }
 
     try {
-        await member.send({content, components});
+        await user.send({content, components});
         return true;
     } catch (error) {
-        console.log("Impossible de dm " + (ban ? "le banni " : "le mute ") + member.guild.name + " erreur : " + error);
+        console.log("Impossible de dm " + (ban ? "le banni " : "le mute ") + guild.name + " erreur : " + error);
         return false;
     }
 }
 
 //End of the message to the moderator
-function summary(sanction, warned) {
+function summary(sanction, warned, present = true) {
     return (sanction.expire ? ` jusqu'au <t:${sanction.expire}:f> (<t:${sanction.expire}:R>).` : " définitivement.") +
-        (warned ? "" : "\n⚠️ Impossible de le prévenir, ses messages privés sont fermés.") +
+        (warned ? "" : "\n⚠️ Impossible de prévenir cette personne, " + (present ? "ses messages privés sont fermés." : "elle n'est pas sur le serveur.")) +
         (sanction.id ? "" : "\n⚠️ La base de données ne répond pas, la sanction n'est pas enregistrée" +
             (sanction.expire ? " : **elle ne se terminera pas toute seule**, il faudra la retirer à la main." : "."));
 }
@@ -379,5 +384,5 @@ async function onInteraction(client, interaction) {
 
 module.exports = {
     start, onMemberAdd, onMemberUpdate, onBanRemove, onInteraction, liftExpired,
-    parse, userId, findMember, mutedRole, open, cancel, close, warn, summary, auditReason, auditTag, cut
+    parse, userId, findMember, mutedRole, emote, open, cancel, close, warn, summary, auditReason, auditTag, cut
 };

@@ -15,7 +15,7 @@ module.exports.run = async(client, message, args) => {
     if(!mutedrole) return message.reply("Il n'y a pas de role Muted sur ce serveur :sob:");
     if(muted.roles.cache.has(mutedrole.id)) return message.reply("Cet utilisateur est déjà mute.");
 
-    let sanction = await sanctions.open(client, "mute", muted, message.author, seconds, reason);
+    let sanction = await sanctions.open(client, "mute", message.guild, muted.user, message.author, seconds, reason);
     try {
         await muted.roles.add(mutedrole, sanctions.auditReason(sanction, message.author));
     } catch (err) {
@@ -23,9 +23,9 @@ module.exports.run = async(client, message, args) => {
         return message.reply(`Désolé ${message.author} je ne peux pas mute cette personne erreur : ${err}`);
     }
 
-    let warned = await sanctions.warn(muted, sanction, message.author);
+    let warned = await sanctions.warn(message.guild, muted.user, sanction, message.author);
     return message.reply({
-        content: `<a:angryping:752201991593394296> **${muted.user.username}** a bien été mute par **${message.author.username}** pour **${sanctions.cut(reason, 1000)}**` + sanctions.summary(sanction, warned),
+        content: `😡 **${muted.user.username}** a bien été mute par **${message.author.username}** pour **${sanctions.cut(reason, 1000)}**` + sanctions.summary(sanction, warned),
         allowedMentions: {parse: [], repliedUser: true}
     });
 };

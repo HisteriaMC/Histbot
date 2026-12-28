@@ -38,9 +38,9 @@ module.exports.run = async(client, message, args) => {
     if(!hasRole && !closed) return message.reply((unmuted ? "Cet utilisateur n'est pas mute." : "Utilisateur introuvable.") + warning);
     if(!unmuted) return message.reply("Cette personne n'est plus sur le serveur, elle ne sera plus mute à son retour.");
 
-    await unmuted.send(`Vous avez été unmute du serveur **${message.guild.name}** par **${message.author.username}** <a:OUI:702130016850411610>`)
+    await unmuted.send(`Vous avez été unmute du serveur **${message.guild.name}** par **${message.author.username}** ${sanctions.emote(client, "<a:OUI:702130016850411610>", "✅")}`)
         .catch(error => {console.log("Impossible de dm le unmute "+message.guild.name+" erreur : "+error)});
-    return message.reply(`<a:OUI:702130016850411610> **${unmuted.user.username}** a bien été unmute par **${message.author.username}**` + warning);
+    return message.reply(`${sanctions.emote(client, "<a:OUI:702130016850411610>", "✅")} **${unmuted.user.username}** a bien été unmute par **${message.author.username}**` + warning);
 };
 
 module.exports.config = {
