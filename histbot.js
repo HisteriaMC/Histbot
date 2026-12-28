@@ -3,7 +3,10 @@ const Discord = require('discord.js');
 const { Routes } = require('discord-api-types/v9');
 const { SlashCommandBuilder } = require('@discordjs/builders');*/
 const { Client } = require('discord.js');
-const client = new Client({ intents: 38479 }); //38734 https://discord-intents-calculator.vercel.app/
+//jsdom brings another version of undici, which takes over the requests of discord.js and refuses its files.
+//With an agent from its own version, discord.js no longer depends on the shared one.
+const { Agent } = require('module').createRequire(require.resolve('discord.js'))('undici');
+const client = new Client({ intents: 38479, rest: { agent: new Agent() } }); //38734 https://discord-intents-calculator.vercel.app/
 const fs = require('fs');
 const mysql = require('mysql2');
 const config = require("./config.json");
