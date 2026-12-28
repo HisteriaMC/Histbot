@@ -9,6 +9,7 @@ const appeal = require("./appeal");
 const CHECK_INTERVAL = 60 * 1000;
 const DATABASE_TIMEOUT = 5000;
 const MAX_DURATION = 5 * 365 * 24 * 3600;
+const COLORS = {ban: 0xED4245, mute: 0xE67E22, kick: 0xE67E22, lifted: 0x57F287};
 const SECONDS = {m: 60, h: 3600, d: 86400, j: 86400, w: 604800, s: 604800}; //First letter of the unit, s is "semaine"
 
 const UNIT = "(?:minutes?|mins?|mn|m|heures?|h|days?|d|jours?|j|weeks?|w|semaines?|sem)";
@@ -177,30 +178,61 @@ async function cancel(client, sanction) {
     if (sanction.id) await closeOne(client, sanction).catch(error => console.error("Annulation de la sanction " + sanction.id + " : " + error.message));
 }
 
-//The bot can only use the emotes of the servers it is in, the others are shown as :name:
-function emote(client, custom, fallback) {
-    return client.emojis.cache.get(custom.match(/\d{17,20}/)[0])?.available ? custom : fallback;
+//Embed about someone, with their avatar
+function card(user, title, color, text, fields, ids) {
+    let avatar = user.displayAvatarURL({size: 256});
+    return {
+        author: {name: `${user.username} | ${title}`, icon_url: avatar}, color, description: text, thumbnail: {url: avatar},
+        fields: fields.filter(({value}) => value), footer: {text: Object.entries(ids).filter(([, id]) => id).map(([label, id]) => `${label} : ${id}`).join(" | ")},
+        timestamp: new Date().toISOString()
+    };
+}
+
+//Embed for the member, in DM
+function notice(guild, title, color, fields, text) {
+    return {
+        author: {name: guild.name, icon_url: guild.iconURL() ?? undefined}, title, color, description: text,
+        fields: fields.filter(({value}) => value), timestamp: new Date().toISOString()
+    };
+}
+
+function answer(embed) {
+    return {embeds: [embed], allowedMentions: {parse: [], repliedUser: true}};
+}
+
+function endText(sanction) {
+    return sanction.expire && `<t:${sanction.expire}:f> (<t:${sanction.expire}:R>)`;
+}
+
+function lengthText(sanction) {
+    return capitalize(durationText(sanction.expire && sanction.expire - sanction.created_at));
+}
+
+function capitalize(text) {
+    return text[0].toUpperCase() + text.slice(1);
 }
 
 //Returns false when they can't receive it
 async function warn(guild, user, sanction, moderator) {
     let ban = sanction.type === "ban";
-    let content = `Vous avez été ${ban ? "banni" : "mute"} du serveur **${guild.name}** par **${moderator.username}** pour **${cut(sanction.reason, 1000)}**` +
-        (ban ? " " + emote(user.client, "<a:banhammer:784899600473260042>", "🔨") : "") +
-        (sanction.expire ? `\nFin : <t:${sanction.expire}:f> (<t:${sanction.expire}:R>)` : "\nDurée : définitif");
-
-    let components = [];
+    let text, components = [];
     if (sanction.id && sanction.guild === config.serverId && (ban ? appeal.pageOpen() : appeal.enabled())) {
         let button = new ButtonBuilder().setLabel("Faire appel");
         //A banned user shares no server with the bot, which can't answer them anymore: they need the page
         if (ban) button.setStyle(ButtonStyle.Link).setURL(`${config.appeal.url}?s=${sanction.token}`);
         else button.setStyle(ButtonStyle.Primary).setCustomId(`sanction:appeal:${sanction.id}`);
         components.push(new ActionRowBuilder().addComponents(button));
-        if (ban) content += "\nSi vous pensez que c'est une erreur, vous pouvez faire appel. Le lien est personnel, ne le partagez pas.";
+        text = "Si vous pensez que c'est une erreur, vous pouvez faire appel." + (ban ? " Le lien est personnel, ne le partagez pas." : "");
     }
 
+    let embed = notice(guild, ban ? "Vous avez été banni" : "Vous avez été mute", COLORS[sanction.type], [
+        {name: "Raison", value: cut(sanction.reason, 1000)},
+        {name: "Modérateur", value: moderator.username, inline: true},
+        {name: "Durée", value: lengthText(sanction), inline: true},
+        {name: "Fin", value: endText(sanction)}
+    ], text);
     try {
-        await user.send({content, components});
+        await user.send({embeds: [embed], components});
         return true;
     } catch (error) {
         console.log("Impossible de dm " + (ban ? "le banni " : "le mute ") + guild.name + " erreur : " + error);
@@ -208,12 +240,17 @@ async function warn(guild, user, sanction, moderator) {
     }
 }
 
-//End of the message to the moderator
-function summary(sanction, warned, present = true) {
-    return (sanction.expire ? ` jusqu'au <t:${sanction.expire}:f> (<t:${sanction.expire}:R>).` : " définitivement.") +
-        (warned ? "" : "\n⚠️ Impossible de prévenir cette personne, " + (present ? "ses messages privés sont fermés." : "elle n'est pas sur le serveur.")) +
-        (sanction.id ? "" : "\n⚠️ La base de données ne répond pas, la sanction n'est pas enregistrée" +
-            (sanction.expire ? " : **elle ne se terminera pas toute seule**, il faudra la retirer à la main." : "."));
+//Answer to the moderator. present: whether they were on the server
+function report(user, sanction, moderator, warned, present = true) {
+    let done = sanction.type === "ban" ? "banni" : "mute";
+    return answer(card(user, `${done} ${sanction.expire ? "temporairement" : "définitivement"}`, COLORS[sanction.type], `${user} a été ${done} par ${moderator}`, [
+        {name: "Raison", value: cut(sanction.reason, 1000)},
+        {name: "Durée", value: lengthText(sanction), inline: true},
+        {name: "Fin", value: endText(sanction), inline: true},
+        {name: "Message privé", value: warned ? "Envoyé" : present ? "Non envoyé, ses messages privés sont fermés" : "Non envoyé, cette personne n'est pas sur le serveur"},
+        {name: "Attention", value: !sanction.id && "La base de données ne répond pas, la sanction n'est pas enregistrée" +
+            (sanction.expire ? " : **elle ne se terminera pas toute seule**, il faudra la retirer à la main." : ".")}
+    ], {"ID utilisateur": user.id, "ID staff": moderator.id, "Sanction": sanction.id}));
 }
 
 function mutedRole(guild) {
@@ -384,5 +421,5 @@ async function onInteraction(client, interaction) {
 
 module.exports = {
     start, onMemberAdd, onMemberUpdate, onBanRemove, onInteraction, liftExpired,
-    parse, userId, findMember, mutedRole, emote, open, cancel, close, warn, summary, auditReason, auditTag, cut
+    parse, userId, findMember, mutedRole, open, cancel, close, warn, report, card, notice, answer, COLORS, auditReason, auditTag, cut
 };

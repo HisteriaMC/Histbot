@@ -57,10 +57,7 @@ async function apply(client, message, user, present, seconds, reason) {
         await sanctions.cancel(client, sanction);
         return message.reply(`Désolé ${message.author} je ne peux pas ban cette personne parce que : ${err}`);
     }
-    return message.reply({
-        content: `${sanctions.emote(client, "<:AYAYAYYAYAYAAAYYYA:721481611346182214>", "🔨")} **${user.username}** a bien été banni par **${message.author.username}** pour **${sanctions.cut(reason, 1000)}**` + sanctions.summary(sanction, warned, present),
-        allowedMentions: {parse: [], repliedUser: true}
-    });
+    return message.reply(sanctions.report(user, sanction, message.author, warned, present));
 }
 
 module.exports.config = {

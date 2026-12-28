@@ -24,10 +24,7 @@ module.exports.run = async(client, message, args) => {
     }
 
     let warned = await sanctions.warn(message.guild, muted.user, sanction, message.author);
-    return message.reply({
-        content: `😡 **${muted.user.username}** a bien été mute par **${message.author.username}** pour **${sanctions.cut(reason, 1000)}**` + sanctions.summary(sanction, warned),
-        allowedMentions: {parse: [], repliedUser: true}
-    });
+    return message.reply(sanctions.report(muted.user, sanction, message.author, warned));
 };
 
 module.exports.config = {

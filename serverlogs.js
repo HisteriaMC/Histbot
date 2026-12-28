@@ -1,7 +1,7 @@
 const {AuditLogEvent: Action, GuildAuditLogsEntry, PermissionFlagsBits} = require("discord.js");
 const config = require("./config.json");
 
-//Every action of the main server, in the config.serverLogs channel. Everything comes from the raw gateway packets:
+//Every action of the main server, in the config.serverLogs channel, or config.moderationLogs for the sanctions. Everything comes from the raw gateway packets:
 //they arrive before discord.js changes its cache, so what is about to change or disappear can still be read there,
 //and they exist for uncached messages and members too, without partials.
 //Admin actions come from the audit log (who and why), the packets only cover what it doesn't.
@@ -11,79 +11,93 @@ const HOLD = 3000; //An action and its audit log entry come separately, in any o
 const RECENT = 30 * 1000;
 const MAX_WAITING = 500;
 const MAX_EMBEDS = 10, MAX_CHARS = 6000; //Discord limits, per message
-const MAX_CONTENT = 3300; //The rest of the description is for the other lines
+const MAX_CONTENT = 3300; //The rest of the embed is for the other information
+const MAX_FIELD = 1024, MAX_DESCRIPTION = 4000, MAX_EMBED = 5800;
 
 const GREEN = 0x57F287, RED = 0xED4245, ORANGE = 0xE67E22, BLUE = 0x3498DB, GREY = 0x95A5A6;
 
-//[title, colour, kind of target]
+//[title, colour, kind of target, sentence]. The @ of a sentence is the member it is about, without it the staff did it
 const ACTIONS = {
-    [Action.GuildUpdate]: ["Serveur modifié", ORANGE],
-    [Action.ChannelCreate]: ["Salon créé", GREEN, "channel"],
-    [Action.ChannelUpdate]: ["Salon modifié", ORANGE, "channel"],
-    [Action.ChannelDelete]: ["Salon supprimé", RED, "channel"],
-    [Action.ChannelOverwriteCreate]: ["Permissions de salon ajoutées", ORANGE, "channel"],
-    [Action.ChannelOverwriteUpdate]: ["Permissions de salon modifiées", ORANGE, "channel"],
-    [Action.ChannelOverwriteDelete]: ["Permissions de salon retirées", ORANGE, "channel"],
-    [Action.MemberKick]: ["Membre expulsé", RED, "user"],
-    [Action.MemberPrune]: ["Membres inactifs expulsés", RED],
-    [Action.MemberBanAdd]: ["Membre banni", RED, "user"],
-    [Action.MemberBanRemove]: ["Membre débanni", GREEN, "user"],
-    [Action.MemberUpdate]: ["Membre modifié", ORANGE, "user"],
-    [Action.MemberRoleUpdate]: ["Rôles d'un membre modifiés", ORANGE, "user"],
-    [Action.MemberMove]: ["Déplacement en vocal par un modérateur", BLUE],
-    [Action.MemberDisconnect]: ["Déconnexion du vocal par un modérateur", ORANGE],
-    [Action.BotAdd]: ["Bot ajouté", ORANGE, "user"],
-    [Action.RoleCreate]: ["Rôle créé", GREEN, "role"],
-    [Action.RoleUpdate]: ["Rôle modifié", ORANGE, "role"],
-    [Action.RoleDelete]: ["Rôle supprimé", RED, "role"],
-    [Action.InviteCreate]: ["Invitation créée", GREEN, "invite"],
-    [Action.InviteUpdate]: ["Invitation modifiée", ORANGE, "invite"],
-    [Action.InviteDelete]: ["Invitation supprimée", RED, "invite"],
-    [Action.WebhookCreate]: ["Webhook créé", GREEN, "webhook"],
-    [Action.WebhookUpdate]: ["Webhook modifié", ORANGE, "webhook"],
-    [Action.WebhookDelete]: ["Webhook supprimé", RED, "webhook"],
-    [Action.EmojiCreate]: ["Émoji ajouté", GREEN, "emoji"],
-    [Action.EmojiUpdate]: ["Émoji modifié", ORANGE, "emoji"],
-    [Action.EmojiDelete]: ["Émoji supprimé", RED, "emoji"],
-    [Action.MessageDelete]: ["Message supprimé par un modérateur", RED, "user"],
-    [Action.MessageBulkDelete]: ["Messages supprimés en masse", RED],
-    [Action.MessagePin]: ["Message épinglé", BLUE, "user"],
-    [Action.MessageUnpin]: ["Message désépinglé", BLUE, "user"],
-    [Action.IntegrationCreate]: ["Intégration ajoutée", ORANGE, "integration"],
-    [Action.IntegrationUpdate]: ["Intégration modifiée", ORANGE, "integration"],
-    [Action.IntegrationDelete]: ["Intégration supprimée", RED, "integration"],
-    [Action.StageInstanceCreate]: ["Conférence commencée", GREEN],
-    [Action.StageInstanceUpdate]: ["Conférence modifiée", ORANGE],
-    [Action.StageInstanceDelete]: ["Conférence terminée", GREY],
-    [Action.StickerCreate]: ["Autocollant ajouté", GREEN, "sticker"],
-    [Action.StickerUpdate]: ["Autocollant modifié", ORANGE, "sticker"],
-    [Action.StickerDelete]: ["Autocollant supprimé", RED, "sticker"],
-    [Action.GuildScheduledEventCreate]: ["Évènement créé", GREEN, "event"],
-    [Action.GuildScheduledEventUpdate]: ["Évènement modifié", ORANGE, "event"],
-    [Action.GuildScheduledEventDelete]: ["Évènement supprimé", RED, "event"],
-    [Action.ThreadCreate]: ["Fil créé", GREEN, "thread"],
-    [Action.ThreadUpdate]: ["Fil modifié", ORANGE, "thread"],
-    [Action.ThreadDelete]: ["Fil supprimé", RED, "thread"],
-    [Action.ApplicationCommandPermissionUpdate]: ["Permissions d'une commande modifiées", ORANGE],
-    [Action.SoundboardSoundCreate]: ["Son ajouté", GREEN, "sound"],
-    [Action.SoundboardSoundUpdate]: ["Son modifié", ORANGE, "sound"],
-    [Action.SoundboardSoundDelete]: ["Son supprimé", RED, "sound"],
-    [Action.AutoModerationRuleCreate]: ["Règle AutoMod créée", GREEN, "rule"],
-    [Action.AutoModerationRuleUpdate]: ["Règle AutoMod modifiée", ORANGE, "rule"],
-    [Action.AutoModerationRuleDelete]: ["Règle AutoMod supprimée", RED, "rule"],
-    [Action.AutoModerationBlockMessage]: ["Message bloqué par AutoMod", RED, "user"],
-    [Action.AutoModerationUserCommunicationDisabled]: ["Membre exclu temporairement par AutoMod", RED, "user"],
-    [Action.AutoModerationQuarantineUser]: ["Membre mis en quarantaine par AutoMod", RED, "user"],
-    [Action.OnboardingPromptCreate]: ["Question d'accueil créée", GREEN],
-    [Action.OnboardingPromptUpdate]: ["Question d'accueil modifiée", ORANGE],
-    [Action.OnboardingPromptDelete]: ["Question d'accueil supprimée", RED],
-    [Action.OnboardingCreate]: ["Accueil des membres créé", GREEN],
-    [Action.OnboardingUpdate]: ["Accueil des membres modifié", ORANGE],
-    [Action.HomeSettingsCreate]: ["Guide du serveur créé", GREEN],
-    [Action.HomeSettingsUpdate]: ["Guide du serveur modifié", ORANGE],
-    [Action.VoiceChannelStatusCreate]: ["Statut de salon vocal modifié", BLUE, "channel"],
-    [Action.VoiceChannelStatusDelete]: ["Statut de salon vocal retiré", GREY, "channel"]
+    [Action.GuildUpdate]: ["serveur modifié", ORANGE, null, "a modifié le serveur"],
+    [Action.ChannelCreate]: ["salon créé", GREEN, "channel", "a créé un salon"],
+    [Action.ChannelUpdate]: ["salon modifié", ORANGE, "channel", "a modifié un salon"],
+    [Action.ChannelDelete]: ["salon supprimé", RED, "channel", "a supprimé un salon"],
+    [Action.ChannelOverwriteCreate]: ["permissions de salon ajoutées", ORANGE, "channel", "a ajouté des permissions à un salon"],
+    [Action.ChannelOverwriteUpdate]: ["permissions de salon modifiées", ORANGE, "channel", "a modifié les permissions d'un salon"],
+    [Action.ChannelOverwriteDelete]: ["permissions de salon retirées", ORANGE, "channel", "a retiré des permissions d'un salon"],
+    [Action.MemberKick]: ["membre expulsé", RED, "user", "@ a été expulsé"],
+    [Action.MemberPrune]: ["membres inactifs expulsés", RED, null, "a expulsé les membres inactifs"],
+    [Action.MemberBanAdd]: ["membre banni", RED, "user", "@ a été banni"],
+    [Action.MemberBanRemove]: ["membre débanni", GREEN, "user", "@ a été débanni"],
+    [Action.MemberUpdate]: ["membre modifié", ORANGE, "user", "@ a été modifié"],
+    [Action.MemberRoleUpdate]: ["rôles modifiés", ORANGE, "user", "Les rôles de @ ont été modifiés"],
+    [Action.MemberMove]: ["membre déplacé en vocal", BLUE, null, "a déplacé quelqu'un en vocal"],
+    [Action.MemberDisconnect]: ["membre déconnecté du vocal", ORANGE, null, "a déconnecté quelqu'un du vocal"],
+    [Action.BotAdd]: ["bot ajouté", ORANGE, "user", "Le bot @ a été ajouté"],
+    [Action.RoleCreate]: ["rôle créé", GREEN, "role", "a créé un rôle"],
+    [Action.RoleUpdate]: ["rôle modifié", ORANGE, "role", "a modifié un rôle"],
+    [Action.RoleDelete]: ["rôle supprimé", RED, "role", "a supprimé un rôle"],
+    [Action.InviteCreate]: ["invitation créée", GREEN, "invite", "a créé une invitation"],
+    [Action.InviteUpdate]: ["invitation modifiée", ORANGE, "invite", "a modifié une invitation"],
+    [Action.InviteDelete]: ["invitation supprimée", RED, "invite", "a supprimé une invitation"],
+    [Action.WebhookCreate]: ["webhook créé", GREEN, "webhook", "a créé un webhook"],
+    [Action.WebhookUpdate]: ["webhook modifié", ORANGE, "webhook", "a modifié un webhook"],
+    [Action.WebhookDelete]: ["webhook supprimé", RED, "webhook", "a supprimé un webhook"],
+    [Action.EmojiCreate]: ["émoji ajouté", GREEN, "emoji", "a ajouté un émoji"],
+    [Action.EmojiUpdate]: ["émoji modifié", ORANGE, "emoji", "a modifié un émoji"],
+    [Action.EmojiDelete]: ["émoji supprimé", RED, "emoji", "a supprimé un émoji"],
+    [Action.MessageDelete]: ["message supprimé par un modérateur", RED, "user", "Un message de @ a été supprimé"],
+    [Action.MessageBulkDelete]: ["messages supprimés en masse", RED, null, "a supprimé des messages en masse"],
+    [Action.MessagePin]: ["message épinglé", BLUE, "user", "Un message de @ a été épinglé"],
+    [Action.MessageUnpin]: ["message désépinglé", BLUE, "user", "Un message de @ a été désépinglé"],
+    [Action.IntegrationCreate]: ["intégration ajoutée", ORANGE, "integration", "a ajouté une intégration"],
+    [Action.IntegrationUpdate]: ["intégration modifiée", ORANGE, "integration", "a modifié une intégration"],
+    [Action.IntegrationDelete]: ["intégration supprimée", RED, "integration", "a supprimé une intégration"],
+    [Action.StageInstanceCreate]: ["conférence commencée", GREEN, null, "a commencé une conférence"],
+    [Action.StageInstanceUpdate]: ["conférence modifiée", ORANGE, null, "a modifié une conférence"],
+    [Action.StageInstanceDelete]: ["conférence terminée", GREY, null, "a terminé une conférence"],
+    [Action.StickerCreate]: ["autocollant ajouté", GREEN, "sticker", "a ajouté un autocollant"],
+    [Action.StickerUpdate]: ["autocollant modifié", ORANGE, "sticker", "a modifié un autocollant"],
+    [Action.StickerDelete]: ["autocollant supprimé", RED, "sticker", "a supprimé un autocollant"],
+    [Action.GuildScheduledEventCreate]: ["évènement créé", GREEN, "event", "a créé un évènement"],
+    [Action.GuildScheduledEventUpdate]: ["évènement modifié", ORANGE, "event", "a modifié un évènement"],
+    [Action.GuildScheduledEventDelete]: ["évènement supprimé", RED, "event", "a supprimé un évènement"],
+    [Action.ThreadCreate]: ["fil créé", GREEN, "thread", "a créé un fil"],
+    [Action.ThreadUpdate]: ["fil modifié", ORANGE, "thread", "a modifié un fil"],
+    [Action.ThreadDelete]: ["fil supprimé", RED, "thread", "a supprimé un fil"],
+    [Action.ApplicationCommandPermissionUpdate]: ["permissions d'une commande modifiées", ORANGE, null, "a modifié les permissions d'une commande"],
+    [Action.SoundboardSoundCreate]: ["son ajouté", GREEN, "sound", "a ajouté un son"],
+    [Action.SoundboardSoundUpdate]: ["son modifié", ORANGE, "sound", "a modifié un son"],
+    [Action.SoundboardSoundDelete]: ["son supprimé", RED, "sound", "a supprimé un son"],
+    [Action.AutoModerationRuleCreate]: ["règle AutoMod créée", GREEN, "rule", "a créé une règle AutoMod"],
+    [Action.AutoModerationRuleUpdate]: ["règle AutoMod modifiée", ORANGE, "rule", "a modifié une règle AutoMod"],
+    [Action.AutoModerationRuleDelete]: ["règle AutoMod supprimée", RED, "rule", "a supprimé une règle AutoMod"],
+    [Action.AutoModerationBlockMessage]: ["message bloqué par AutoMod", RED, "user", "Un message de @ a été bloqué par AutoMod"],
+    [Action.AutoModerationUserCommunicationDisabled]: ["membre exclu temporairement par AutoMod", RED, "user", "@ a été exclu temporairement par AutoMod"],
+    [Action.AutoModerationQuarantineUser]: ["membre mis en quarantaine par AutoMod", RED, "user", "@ a été mis en quarantaine par AutoMod"],
+    [Action.OnboardingPromptCreate]: ["question d'accueil créée", GREEN, null, "a créé une question d'accueil"],
+    [Action.OnboardingPromptUpdate]: ["question d'accueil modifiée", ORANGE, null, "a modifié une question d'accueil"],
+    [Action.OnboardingPromptDelete]: ["question d'accueil supprimée", RED, null, "a supprimé une question d'accueil"],
+    [Action.OnboardingCreate]: ["accueil des membres créé", GREEN, null, "a créé l'accueil des membres"],
+    [Action.OnboardingUpdate]: ["accueil des membres modifié", ORANGE, null, "a modifié l'accueil des membres"],
+    [Action.HomeSettingsCreate]: ["guide du serveur créé", GREEN, null, "a créé le guide du serveur"],
+    [Action.HomeSettingsUpdate]: ["guide du serveur modifié", ORANGE, null, "a modifié le guide du serveur"],
+    [Action.VoiceChannelStatusCreate]: ["statut de salon vocal modifié", BLUE, "channel", "a modifié le statut d'un salon vocal"],
+    [Action.VoiceChannelStatusDelete]: ["statut de salon vocal retiré", GREY, "channel", "a retiré le statut d'un salon vocal"]
 };
+
+//Tickets, private voice rooms... The bots change channels all the time
+const IGNORED_FROM_BOTS = [
+    Action.ChannelCreate, Action.ChannelUpdate, Action.ChannelDelete, Action.ChannelOverwriteCreate, Action.ChannelOverwriteUpdate,
+    Action.ChannelOverwriteDelete, Action.ThreadCreate, Action.ThreadUpdate, Action.ThreadDelete,
+    Action.VoiceChannelStatusCreate, Action.VoiceChannelStatusDelete
+];
+
+//Shown in the other channel, with the mutes and the timeouts
+const MODERATION = [
+    Action.MemberKick, Action.MemberPrune, Action.MemberBanAdd, Action.MemberBanRemove,
+    Action.AutoModerationUserCommunicationDisabled, Action.AutoModerationQuarantineUser
+];
 
 //AutoMod already posts its alerts in its own channel, next to the block logged here
 const IGNORED_ACTIONS = [Action.AutoModerationFlagToChannel];
@@ -133,7 +147,7 @@ const SHOWN_WHEN_EMPTY = {max_age: "jamais", max_uses: "illimitées"};
 const HIDDEN = ["id", "guild_id", "application_id", "inviter_id", "flags", "privacy_level", "entity_type", "format_type", "event_type", "asset"];
 
 const PERMISSIONS = {
-    Administrator: "**Administrateur**", ManageGuild: "Gérer le serveur", ManageRoles: "Gérer les rôles / permissions", ManageChannels: "Gérer les salons",
+    Administrator: "Administrateur", ManageGuild: "Gérer le serveur", ManageRoles: "Gérer les rôles / permissions", ManageChannels: "Gérer les salons",
     KickMembers: "Expulser des membres", BanMembers: "Bannir des membres", ModerateMembers: "Exclure temporairement", ViewAuditLog: "Voir les logs du serveur",
     ManageMessages: "Gérer les messages", PinMessages: "Épingler des messages", ManageThreads: "Gérer les fils", ManageWebhooks: "Gérer les webhooks",
     ManageNicknames: "Gérer les pseudos", ChangeNickname: "Changer de pseudo", ManageEvents: "Gérer les évènements", CreateEvents: "Créer des évènements",
@@ -151,12 +165,16 @@ const PERMISSIONS = {
 
 let recent = []; //Everything of the last seconds, sent or not, to match the actions with their audit log entry
 let pending = []; //Not old enough to be matched
-let outbox = []; //Embeds ready to be sent
+let outbox = []; //Embeds ready to be sent, with their size and channel
 let dropped = 0;
 let sending = false;
 const warned = new Set();
 //events/messageCreate.js changes message.content to look for its keywords, this keeps what was really written
 const contents = new WeakMap();
+
+function isLogChannel(id) {
+    return id === config.serverLogs || id === config.moderationLogs;
+}
 
 function warnOnce(key, ...text) {
     if (warned.has(key)) return;
@@ -189,19 +207,31 @@ function createdAt(id) {
     return Number(BigInt(id) >> 22n) + 1420070400000;
 }
 
-function userText(client, id, name = client.users.cache.get(id)?.username) {
-    return `<@${id}> (${name ? inline(name) + " · " : ""}\`${id}\`)`;
+//raw: the user as sent by Discord, more recent than the cache
+function person(client, id, raw) {
+    let user = client.users.cache.get(id);
+    return {
+        id, name: raw?.username ?? user?.username ?? id,
+        avatar: raw?.avatar ? client.rest.cdn.avatar(id, raw.avatar, {size: 128}) :
+            user?.displayAvatarURL({size: 128}) ?? client.rest.cdn.defaultAvatar(Number(BigInt(id) >> 22n) % 6)
+    };
+}
+
+//Mention and name: the mention of something deleted shows nothing
+function named(mention, name) {
+    return name ? `${mention} | ${inline(name)}` : mention;
 }
 
 function roleText(guild, id, name) {
-    if (id === guild.id) return "@everyone";
-    name = name ?? guild.roles.cache.get(id)?.name;
-    return `<@&${id}>` + (name ? ` (${inline(name)})` : "");
+    return id === guild.id ? "@everyone" : named(`<@&${id}>`, name ?? guild.roles.cache.get(id)?.name);
 }
 
 function channelText(guild, id) {
-    let name = guild.channels.cache.get(id)?.name;
-    return `<#${id}>` + (name ? ` (${inline(name)})` : "");
+    return named(`<#${id}>`, guild.channels.cache.get(id)?.name);
+}
+
+function rolesSection(guild, label, roles) {
+    return [roles.length > 1 ? `Rôles ${label}s` : `Rôle ${label}`, roles.map(role => roleText(guild, role.id, role.name)).join("\n")];
 }
 
 function duration(seconds) {
@@ -221,16 +251,16 @@ function permissionNames(bits) {
 }
 
 //Overwrites have three states, going back to the default is not the same as a refusal
-function overwriteLines(before, after) {
+function overwriteSections(before, after) {
     let bits = value => BigInt(value ?? 0);
     let allowed = bits(after.allow) & ~bits(before.allow), denied = bits(after.deny) & ~bits(before.deny);
     let reset = (bits(before.allow) | bits(before.deny)) & ~(bits(after.allow) | bits(after.deny));
-    return [["✅ Autorisé", allowed], ["⛔ Refusé", denied], ["➖ Par défaut", reset]]
-        .filter(([, value]) => value).map(([label, value]) => `${label} : ${permissionNames(value)}`);
+    return [["Autorisé", allowed], ["Refusé", denied], ["Remis par défaut", reset]]
+        .filter(([, value]) => value).map(([label, value]) => [label, permissionNames(value)]);
 }
 
-function overwriteTarget(client, guild, {id, type, role_name: name}) {
-    return String(type) === "1" || type === "member" ? userText(client, id) : roleText(guild, id, name);
+function overwriteTarget(guild, {id, type, role_name: name}) {
+    return String(type) === "1" || type === "member" ? `<@${id}>` : roleText(guild, id, name);
 }
 
 /* ------------------------------------------------------------------ *
@@ -241,7 +271,7 @@ function isEmpty(value) {
     return value == null || value === "" || value === false || value === 0 || (Array.isArray(value) && !value.length);
 }
 
-function valueText(client, key, value) {
+function valueText(key, value) {
     if (key in SHOWN_WHEN_EMPTY && value === 0) return SHOWN_WHEN_EMPTY[key];
     if (value == null || value === "" || (Array.isArray(value) && !value.length)) return "aucun";
     if (VALUES[key]?.[value]) return VALUES[key][value];
@@ -251,80 +281,90 @@ function valueText(client, key, value) {
     if (DATES.includes(key)) return time(value) + ` (${time(value, "R")})`;
     if (key === "bitrate") return value / 1000 + " kbps";
     if (key === "color") return value ? "#" + value.toString(16).padStart(6, "0") : "aucune";
-    if (key === "owner_id") return userText(client, value);
+    if (key === "owner_id") return `<@${value}>`;
     if (key === "channel_id" || key === "parent_id" || key.endsWith("_channel_id")) return `<#${value}>`;
     if (Array.isArray(value) && value.every(item => typeof item !== "object" || item?.name)) return inline(value.map(item => item.name ?? item).join(", "));
     if (typeof value === "object") return "(non détaillé)";
     return inline(value);
 }
 
-function changeLines(client, guild, entry, kind) {
+function changeSections(guild, entry, kind) {
     let changes = entry.changes ?? [];
     if (entry.options?.id) { //Overwrites of a channel
         let side = name => Object.fromEntries(changes.map(change => [change.key, change[name]]));
-        return ["**Pour** : " + overwriteTarget(client, guild, entry.options), ...overwriteLines(side("old_value"), side("new_value"))];
+        return [["Pour", overwriteTarget(guild, entry.options)], ...overwriteSections(side("old_value"), side("new_value"))];
     }
 
-    let lines = [], isUpdate = !["Create", "Delete"].includes(GuildAuditLogsEntry.actionType(entry.action_type));
+    let sections = [], details = [], isUpdate = !["Create", "Delete"].includes(GuildAuditLogsEntry.actionType(entry.action_type));
     for (const {key, old_value: before, new_value: after} of changes) {
-        let label = `**${LABELS[key] ?? key}** : `;
+        let label = LABELS[key] ?? key;
         let created = before == null, deleted = after == null;
 
         if (HIDDEN.includes(key) || (key === "type" && kind !== "channel" && kind !== "thread")) continue;
         if (key === "colors" && changes.some(change => change.key === "color")) continue;
-        if (!isUpdate && (key === "name" || key === "code")) continue; //Already in the line of the target
+        if (!isUpdate && (key === "name" || key === "code")) continue; //Already with the target
         if (key === "tags" && kind !== "sticker") continue;
 
         if (key === "$add" || key === "$remove") {
-            lines.push(`**${key === "$add" ? "Ajouté" : "Retiré"}** : ` + (after ?? []).map(role => roleText(guild, role.id, role.name)).join(", "));
+            sections.push(rolesSection(guild, key === "$add" ? "ajouté" : "retiré", after ?? []));
         } else if (key === "permissions") {
             let old = BigInt(before ?? 0), now = BigInt(after ?? 0);
-            if (now & ~old) lines.push("✅ **Permissions ajoutées** : " + permissionNames(now & ~old));
-            if (!deleted && old & ~now) lines.push("⛔ **Permissions retirées** : " + permissionNames(old & ~now));
+            if (now & ~old) sections.push(["Permissions ajoutées", permissionNames(now & ~old)]);
+            if (!deleted && old & ~now) sections.push(["Permissions retirées", permissionNames(old & ~now)]);
         } else if (key === "permission_overwrites") {
             if (deleted) continue;
             let ids = new Map([...(before ?? []), ...after].map(overwrite => [overwrite.id, overwrite]));
             for (const [id, overwrite] of ids) {
                 let find = list => list?.find(other => other.id === id) ?? {};
-                let details = overwriteLines(find(before), find(after));
-                if (details.length) lines.push(`**Pour** ${overwriteTarget(client, guild, overwrite)}\n${details.join("\n")}`);
+                let lines = overwriteSections(find(before), find(after)).map(([label, value]) => `${label} : ${value}`);
+                if (lines.length) sections.push(["Permissions", [overwriteTarget(guild, overwrite), ...lines].join("\n")]);
             }
         } else if (key.endsWith("_hash")) {
-            lines.push(label + (deleted ? "retiré" : created ? "ajouté" : "modifié"));
+            details.push([label, deleted ? "retiré" : created ? "ajouté" : "modifié"]);
         } else if (!isUpdate || key === "communication_disabled_until") {
             let value = after ?? before;
-            if (!isEmpty(value) || key in SHOWN_WHEN_EMPTY) lines.push(label + valueText(client, key, value));
+            if (!isEmpty(value) || key in SHOWN_WHEN_EMPTY) details.push([label, valueText(key, value)]);
         } else { //One side can be missing: nothing before, or nothing left
-            lines.push(label + valueText(client, key, before) + " → " + valueText(client, key, after));
+            details.push([label, valueText(key, before) + " → " + valueText(key, after)]);
         }
     }
-    return lines;
+    if (details.length > 1) return [[isUpdate ? "Modifications" : "Détails", details.map(([label, value]) => `${label} : ${value}`).join("\n")], ...sections];
+    return [...details, ...sections];
 }
 
-function targetText(client, guild, entry, kind) {
+function targetText(guild, entry, kind) {
     let id = entry.target_id;
     let change = entry.changes?.find(({key}) => key === (kind === "invite" ? "code" : "name"));
-    if (kind === "user") return userText(client, id);
-
     let name = change?.new_value ?? change?.old_value ?? guild[KINDS[kind][1]]?.cache.get(id)?.name;
     let deleted = change?.old_value != null && change.new_value == null;
     if (!deleted && kind === "role") return roleText(guild, id, name);
-    if (!deleted && (kind === "channel" || kind === "thread")) return `<#${id}>` + (name ? ` (${inline(name)})` : "");
-    return [name && inline(name), id && `\`${id}\``].filter(Boolean).join(" · ");
+    if (!deleted && (kind === "channel" || kind === "thread")) return named(`<#${id}>`, name);
+    return name ? inline(name) : null; //The id is at the bottom
+}
+
+function roleChange(added, removed) {
+    let some = (roles, one, many) => roles.length > 1 ? many : one;
+    if (!removed.length) return ["rôle ajouté", GREEN, some(added, "Un rôle a été ajouté à @", "Des rôles ont été ajoutés à @")];
+    if (!added.length) return ["rôle retiré", RED, some(removed, "Un rôle a été retiré à @", "Des rôles ont été retirés à @")];
+    return ["rôles modifiés", ORANGE, "Les rôles de @ ont été modifiés"];
 }
 
 //The mute of the bot is a role, and one type covers everything done to a member
-function memberTitle(entry) {
+//Returns [title, colour, sentence, whether it is a sanction]
+function memberAction(entry) {
     let change = key => entry.changes?.find(change => change.key === key);
     if (entry.action_type === Action.MemberRoleUpdate) {
-        let isMuted = key => change(key)?.new_value?.some(role => role.name === "Muted");
-        if (isMuted("$add")) return ["Membre mute", RED];
-        if (isMuted("$remove")) return ["Fin du mute", GREEN];
-    } else if (entry.action_type === Action.MemberUpdate) {
+        let [added, removed] = ["$add", "$remove"].map(key => change(key)?.new_value ?? []);
+        if (added.some(role => role.name === "Muted")) return ["membre mute", RED, "@ a été mute", true];
+        if (removed.some(role => role.name === "Muted")) return ["mute retiré", GREEN, "Le mute de @ a été retiré", true];
+        return roleChange(added, removed);
+    }
+    if (entry.action_type === Action.MemberUpdate) {
         let timeout = change("communication_disabled_until");
-        if (timeout) return timeout.new_value ? ["Membre exclu temporairement", RED] : ["Fin de l'exclusion temporaire", GREEN];
-        if (change("nick")) return ["Pseudo modifié", ORANGE];
-        if (change("mute") || change("deaf")) return ["Micro ou casque d'un membre modifié", ORANGE];
+        if (timeout?.new_value) return ["membre exclu temporairement", RED, "@ a été exclu temporairement", true];
+        if (timeout) return ["exclusion temporaire levée", GREEN, "L'exclusion temporaire de @ a été levée", true];
+        if (change("nick")) return ["pseudo modifié", ORANGE, "Le pseudo de @ a été modifié"];
+        if (change("mute") || change("deaf")) return ["micro ou casque modifié", ORANGE, "Le micro ou le casque de @ a été modifié"];
     }
     return null;
 }
@@ -333,29 +373,35 @@ function onAuditLog(client, guild, entry) {
     let type = entry.action_type, options = entry.options ?? {};
     if (IGNORED_ACTIONS.includes(type)) return;
     let channel = type === Action.MessageBulkDelete ? entry.target_id : options.channel_id;
-    if (channel === config.serverLogs && type >= Action.MessageDelete && type <= Action.MessageUnpin) return;
+    if (isLogChannel(channel) && type >= Action.MessageDelete && type <= Action.MessageUnpin) return;
 
-    let [title, color, kind] = ACTIONS[type] ?? [`Autre action (type ${type})`, GREY];
-    [title, color] = memberTitle(entry) ?? [title, color];
+    let [title, color, kind, text] = ACTIONS[type] ?? [`autre action (type ${type})`, GREY, null, "a fait une action inconnue"];
+    let isModeration;
+    [title, color, text, isModeration] = memberAction(entry) ?? [title, color, text, MODERATION.includes(type)];
+    let staff = AUTOMOD.includes(type) ? null : entry.user_id, user = kind === "user" ? entry.target_id : null;
+    //Their name, avatar and whether they are a bot will be known when the record is shown
+    for (const id of [staff, user]) if (id && !client.users.cache.has(id)) client.users.fetch(id).catch(() => {});
 
-    let by = [];
-    if (entry.user_id && !AUTOMOD.includes(type)) by.push("**Par** : " + userText(client, entry.user_id));
-    if (entry.reason) by.push("**Raison** : " + inline(entry.reason, 512));
-
-    let lines = [...by];
-    if (kind && (entry.target_id || kind === "invite")) lines.push(`**${KINDS[kind][0]}** : ${targetText(client, guild, entry, kind)}`);
-    if (channel && kind !== "channel") lines.push("**Salon** : " + channelText(guild, channel));
-    if (options.count > 1) lines.push("**Nombre** : " + options.count);
-    if (options.members_removed) lines.push(`**Membres** : ${options.members_removed}, inactifs depuis ${options.delete_member_days} jours`);
-    if (options.auto_moderation_rule_name) lines.push("**Règle** : " + inline(options.auto_moderation_rule_name));
-    if (options.status) lines.push("**Statut** : " + inline(options.status, 500));
-    if (options.message_id) lines.push(`https://discord.com/channels/${guild.id}/${channel}/${options.message_id}`);
-    lines.push(...changeLines(client, guild, entry, kind));
+    let sections = [], reason = entry.reason;
+    //Written by auditReason of sanctions.js: the one who used the command matters more than the bot
+    let command = staff === client.user.id && reason?.match(/^Bot Histeria(?: #\d+)? \| Par (\S+) \| (?:(définitif|[\d jhmin]+) \| )?([\s\S]*)$/);
+    if (command) {
+        reason = command[3];
+        sections.push(["Modérateur", inline(command[1])], ["Durée", command[2]]);
+    }
+    if (kind && kind !== "user") sections.push([KINDS[kind][0], targetText(guild, entry, kind)]);
+    if (channel && kind !== "channel") sections.push(["Salon", channelText(guild, channel)]);
+    if (options.count > 1) sections.push(["Nombre", String(options.count)]);
+    if (options.members_removed) sections.push(["Membres", `${options.members_removed}, inactifs depuis ${options.delete_member_days} jours`]);
+    if (options.auto_moderation_rule_name) sections.push(["Règle", inline(options.auto_moderation_rule_name)]);
+    if (options.status) sections.push(["Statut", inline(options.status, 500)]);
+    if (options.message_id) sections.push(["Message", `[aller au message](https://discord.com/channels/${guild.id}/${channel}/${options.message_id})`]);
 
     add({
-        type: "audit", action: type, user: entry.target_id, executor: entry.user_id, channel, count: Number(options.count ?? 1), by,
+        type: "audit", action: type, user: entry.target_id, channel, count: Number(options.count ?? 1),
         roles: (entry.changes ?? []).filter(({key}) => key === "$add" || key === "$remove").flatMap(change => change.new_value ?? []).map(role => role.id),
-        title, color, lines
+        isModeration, title, color, text, about: user, staff, reason, sections: [...sections, ...changeSections(guild, entry, kind)],
+        ids: [["utilisateur", user], ["staff", staff], [kind && kind !== "user" && KINDS[kind][0].toLowerCase(), entry.target_id], ["salon", kind !== "channel" && channel]]
     });
 }
 
@@ -372,13 +418,13 @@ function contentOf(message) {
 }
 
 function files(attachments) {
-    return attachments.length ? "**Fichiers** : " + cut(attachments.map(file => inline(file.name, 100)).join(", "), 250) : null;
+    return attachments.length ? cut(attachments.map(file => inline(file.name, 100)).join(", "), 250) : null;
 }
 
 function onMessageUpdate(client, guild, data) {
     let message = cachedMessage(client, data);
     let author = data.author ?? message?.author;
-    if (typeof data.content !== "string" || data.channel_id === config.serverLogs || !author || author.bot || data.webhook_id) return;
+    if (typeof data.content !== "string" || isLogChannel(data.channel_id) || !author || author.bot || data.webhook_id) return;
 
     let before = message ? contentOf(message) : null, removed = [];
     if (message) {
@@ -398,60 +444,61 @@ function onMessageUpdate(client, guild, data) {
         if (start > 100) [before, after] = [before, after].map(text => "…" + text.slice(start - 100));
     }
     add({
-        type: "edit", message: data.id, edited: data.edited_timestamp, title: "Message modifié", color: ORANGE,
-        lines: [
-            "**Auteur** : " + userText(client, author.id, author.username),
-            `**Salon** : ${channelText(guild, data.channel_id)} · [aller au message](https://discord.com/channels/${guild.id}/${data.channel_id}/${data.id})`,
-            removed.length ? files(removed).replace("Fichiers", "Fichiers retirés") : null,
-            before === null ? "**Avant** : inconnu (message absent de la mémoire du bot)" :
-                "**Avant**" + (before ? "\n" + block(before, Math.max(half, MAX_CONTENT - after.length)) : " : pas de texte"),
-            "**Après**" + (after ? "\n" + block(after, Math.max(half, MAX_CONTENT - (before?.length ?? 0))) : " : pas de texte")
-        ]
+        type: "edit", message: data.id, edited: data.edited_timestamp, title: "message modifié", color: ORANGE,
+        about: author.id, raw: author,
+        text: `@ a modifié [un message](https://discord.com/channels/${guild.id}/${data.channel_id}/${data.id}) dans <#${data.channel_id}>`,
+        sections: [
+            ["Fichiers retirés", files(removed)],
+            ["Avant", before === null ? "Inconnu, message absent de la mémoire du bot" : before ? block(before, Math.max(half, MAX_CONTENT - after.length)) : "Pas de texte"],
+            ["Après", after ? block(after, Math.max(half, MAX_CONTENT - (before?.length ?? 0))) : "Pas de texte"]
+        ],
+        ids: [["utilisateur", author.id], ["salon", data.channel_id], ["message", data.id]]
     });
 }
 
 function onMessageDelete(client, guild, data) {
-    if (data.channel_id === config.serverLogs) return;
+    if (isLogChannel(data.channel_id)) return;
     let message = cachedMessage(client, data);
-    let record = {type: "delete", channel: data.channel_id, user: message?.author?.id, title: "Message supprimé", color: RED};
+    let author = message?.author;
+    let record = {type: "delete", channel: data.channel_id, user: author?.id, title: "message supprimé", color: RED};
 
     //Not shown, but it must count when looking for which message a moderator deleted
-    if (message && (message.author?.bot || message.webhookId)) return add(record);
+    if (message && (author?.bot || message.webhookId)) return add(record);
 
     let content = message ? contentOf(message) : "";
-    record.lines = [
-        message ? "**Auteur** : " + userText(client, message.author.id, message.author.username) : null,
-        "**Salon** : " + channelText(guild, data.channel_id),
-        "**Envoyé** : " + time(createdAt(data.id)),
-        message ? files([...message.attachments.values()]) : null,
-        message?.stickers.size ? "**Autocollants** : " + message.stickers.map(sticker => inline(sticker.name)).join(", ") : null,
-        content ? block(content, MAX_CONTENT) : message ? null : "Auteur et contenu inconnus (message absent de la mémoire du bot)"
-    ];
-    add(record);
+    add({
+        ...record, about: author?.id, text: `Un message ${author ? "de @ " : ""}a été supprimé dans <#${data.channel_id}>`,
+        sections: [
+            ["Message", content ? block(content, MAX_CONTENT) : message ? null : "Auteur et contenu inconnus, message absent de la mémoire du bot"],
+            ["Fichiers", message && files([...message.attachments.values()])],
+            ["Autocollants", message?.stickers.map(sticker => inline(sticker.name)).join(", ")],
+            ["Envoyé", time(createdAt(data.id))]
+        ],
+        ids: [["utilisateur", author?.id], ["salon", data.channel_id], ["message", data.id]]
+    });
 }
 
 function onMessageDeleteBulk(client, guild, data) {
-    if (data.channel_id === config.serverLogs) return;
+    if (isLogChannel(data.channel_id)) return;
     let messages = data.ids.map(id => cachedMessage(client, data, id)).filter(Boolean).sort((a, b) => a.createdTimestamp - b.createdTimestamp);
     let text = messages.map(message => `${message.author?.username} : ${cut(contentOf(message).replace(/\s+/g, " "), 200) || "(pas de texte)"}`).join("\n");
     add({
-        type: "bulk", channel: data.channel_id, count: data.ids.length, title: "Messages supprimés en masse", color: RED,
-        lines: [
-            "**Salon** : " + channelText(guild, data.channel_id),
-            `**Nombre** : ${data.ids.length}` + (messages.length < data.ids.length ? `, dont ${data.ids.length - messages.length} au contenu inconnu` : ""),
-            text ? block(text, MAX_CONTENT) : null
-        ]
+        type: "bulk", channel: data.channel_id, count: data.ids.length, title: "messages supprimés en masse", color: RED,
+        text: `Des messages ont été supprimés en masse dans <#${data.channel_id}>`,
+        sections: [
+            ["Nombre", data.ids.length + (messages.length < data.ids.length ? `, dont ${data.ids.length - messages.length} au contenu inconnu` : "")],
+            ["Messages", text && block(text, MAX_CONTENT)]
+        ],
+        ids: [["salon", data.channel_id]]
     });
 }
 
 function onMemberAdd(client, guild, {user}) {
-    let created = createdAt(user.id);
+    let created = createdAt(user.id), recent = Date.now() - created < 7 * 86400 * 1000;
     add({
-        type: "join", user: user.id, title: "Membre arrivé", color: GREEN,
-        lines: [
-            "**Membre** : " + userText(client, user.id, user.username),
-            `**Compte créé** : ${time(created)} (${time(created, "R")})` + (Date.now() - created < 7 * 86400 * 1000 ? " ⚠️ récent" : "")
-        ]
+        type: "join", user: user.id, title: "membre arrivé" + (recent ? ", compte récent" : ""), color: recent ? ORANGE : GREEN,
+        about: user.id, raw: user, text: "@ a rejoint le serveur",
+        sections: [["Compte créé", `${time(created)} (${time(created, "R")})`]], ids: [["utilisateur", user.id]]
     });
 }
 
@@ -459,12 +506,12 @@ function onMemberRemove(client, guild, {user}) {
     let member = guild.members.cache.get(user.id);
     let roles = member?.roles.cache.filter(role => role.id !== guild.id);
     add({
-        type: "leave", user: user.id, title: "Membre parti", color: GREY,
-        lines: [
-            "**Membre** : " + userText(client, user.id, user.username),
-            member?.joinedTimestamp ? `**Arrivé** : ${time(member.joinedTimestamp)} (${time(member.joinedTimestamp, "R")})` : null,
-            roles?.size ? "**Rôles** : " + cut(roles.map(role => role.name).map(name => inline(name)).join(", "), 1500) : null
-        ]
+        type: "leave", user: user.id, title: "membre parti", color: GREY, about: user.id, raw: user, text: "@ a quitté le serveur",
+        sections: [
+            ["Arrivé", member?.joinedTimestamp && `${time(member.joinedTimestamp)} (${time(member.joinedTimestamp, "R")})`],
+            ["Rôles", roles?.size && cut(roles.map(role => role.name).map(name => inline(name)).join(", "), MAX_FIELD)]
+        ],
+        ids: [["utilisateur", user.id]]
     });
 }
 
@@ -472,24 +519,30 @@ function onMemberRemove(client, guild, {user}) {
 function onMemberUpdate(client, guild, data) {
     let member = guild.members.cache.get(data.user.id);
     if (!member || member.partial) return;
-    let line = "**Membre** : " + userText(client, data.user.id, data.user.username);
+    let about = {about: data.user.id, raw: data.user, sections: [], ids: [["utilisateur", data.user.id]]};
 
     if ("premium_since" in data && Boolean(data.premium_since) !== Boolean(member.premiumSinceTimestamp)) {
-        add({type: "boost", title: data.premium_since ? "Nouveau boost" : "Fin du boost", color: BLUE, lines: [line]});
+        add({
+            ...about, type: "boost", title: data.premium_since ? "nouveau boost" : "fin du boost", color: BLUE,
+            text: data.premium_since ? "@ booste le serveur" : "@ ne booste plus le serveur"
+        });
     }
 
     let old = member.roles.cache.map(role => role.id).filter(id => id !== guild.id);
     let added = data.roles.filter(id => !old.includes(id)), removed = old.filter(id => !data.roles.includes(id));
-    if (added.length || removed.length) add({type: "roles", user: data.user.id, guild, added, removed, title: "Rôles d'un membre modifiés", color: ORANGE, lines: [line]});
+    if (added.length || removed.length) add({...about, type: "roles", user: data.user.id, guild, added, removed});
 }
 
 function onVoiceState(client, guild, data) {
     let before = guild.voiceStates.cache.get(data.user_id)?.channelId ?? null, after = data.channel_id ?? null;
     if (before === after) return;
-    let line = "**Membre** : " + userText(client, data.user_id, data.member?.user?.username);
-    if (!before) add({type: "voice", title: "Connexion en vocal", color: GREEN, lines: [line, "**Salon** : " + channelText(guild, after)]});
-    else if (!after) add({type: "disconnect", title: "Déconnexion du vocal", color: GREY, lines: [line, "**Salon** : " + channelText(guild, before)]});
-    else add({type: "move", channel: after, title: "Changement de salon vocal", color: BLUE, lines: [line, `**Salon** : ${channelText(guild, before)} → ${channelText(guild, after)}`]});
+    let show = (type, title, color, text, forced, channel, value) => add({
+        type, channel, title, color, about: data.user_id, raw: data.member?.user, text, forced,
+        sections: [["Salon vocal", value]], ids: [["utilisateur", data.user_id], ["salon", channel]]
+    });
+    if (!before) show("voice", "salon vocal rejoint", GREEN, "@ a rejoint un salon vocal", null, after, channelText(guild, after));
+    else if (!after) show("disconnect", "salon vocal quitté", GREY, "@ a quitté un salon vocal", "@ a été déconnecté d'un salon vocal", before, channelText(guild, before));
+    else show("move", "salon vocal changé", BLUE, "@ a changé de salon vocal", "@ a été déplacé dans un autre salon vocal", after, `${channelText(guild, before)}\n${channelText(guild, after)}`);
 }
 
 const PACKETS = {
@@ -530,19 +583,20 @@ function settle(client, record) {
     if (record.type === "audit") {
         if (record.used) return false; //Already told with its message or its member
         record.used = true;
+        if (IGNORED_FROM_BOTS.includes(record.action) && client.users.cache.get(record.staff)?.bot) return false;
         //Given to everybody who joins, right after the line of the join
-        return !(record.action === Action.MemberRoleUpdate && record.executor === client.user.id && record.roles.length === 1 && record.roles[0] === config.autoRole
+        return !(record.action === Action.MemberRoleUpdate && record.staff === client.user.id && record.roles.length === 1 && record.roles[0] === config.autoRole
             && recent.some(other => other.type === "join" && other.user === record.user));
     }
     if (record.type === "leave") return !entriesAbout(record, [Action.MemberKick, Action.MemberBanAdd]).length;
     if (record.type === "join") return !entriesAbout(record, [Action.BotAdd]).length;
     if (record.type === "roles") {
         let known = entriesAbout(record, [Action.MemberRoleUpdate]).flatMap(entry => entry.roles);
-        for (const [label, ids] of [["Ajouté", record.added], ["Retiré", record.removed]]) {
-            let left = ids.filter(id => !known.includes(id));
-            if (left.length) record.lines.push(`**${label}** : ` + left.map(id => roleText(record.guild, id)).join(", "));
-        }
-        return record.lines.length > 1;
+        let [added, removed] = [record.added, record.removed].map(ids => ids.filter(id => !known.includes(id)).map(id => ({id})));
+        if (added.length) record.sections.push(rolesSection(record.guild, "ajouté", added));
+        if (removed.length) record.sections.push(rolesSection(record.guild, "retiré", removed));
+        [record.title, record.color, record.text] = roleChange(added, removed);
+        return record.sections.length > 0;
     }
 
     if (MATCHES[record.type]) {
@@ -550,28 +604,56 @@ function settle(client, record) {
         let entries = recent.filter(other => other.type === "audit" && other.action === action && !other.used && same(record, other));
         //Somebody is only named when no other action could be the one of the entry. Otherwise the entry is shown apart
         //A record that is not shown leaves its entry alone, or nothing would be logged at all
-        if (record.lines && entries.length === 1 && recent.filter(other => other.type === record.type && same(other, entries[0])).length === 1) {
+        if (record.text && entries.length === 1 && recent.filter(other => other.type === record.type && same(other, entries[0])).length === 1) {
             entries[0].used = true;
-            record.lines.unshift(...entries[0].by);
+            record.staff = entries[0].staff;
+            record.reason = entries[0].reason;
+            record.text = record.forced ?? record.text;
+            record.ids.push(["staff", record.staff]);
         }
     }
-    return Boolean(record.lines);
+    return Boolean(record.text);
 }
 
 /* ------------------------------------------------------------------ *
  * Sending
  * ------------------------------------------------------------------ */
 
-function toEmbed({title, color, lines, at}) {
-    let text = "";
-    for (const line of lines.filter(Boolean)) {
-        if (text.length + line.length > 4000) {
-            text += "…";
-            break;
-        }
-        text += line + "\n";
+function sentence({text, title, about, staff}) {
+    if (/^[A-Z@]/.test(text)) return text.replace("@", `<@${about}>`) + (staff ? ` par <@${staff}>` : "");
+    return staff ? `<@${staff}> ${text}` : title[0].toUpperCase() + title.slice(1);
+}
+
+function channelOf(client, record) {
+    if (record.isModeration) {
+        if (client.channels.cache.has(config.moderationLogs)) return config.moderationLogs;
+        warnOnce("moderation", "salon " + config.moderationLogs + " introuvable, les sanctions vont dans l'autre");
     }
-    return {title, color, description: text.trim() || "-", timestamp: new Date(at).toISOString()};
+    return config.serverLogs;
+}
+
+//Returns the embed and its size, as Discord counts it
+function toEmbed(client, record) {
+    let {title, color, about, raw, staff, reason, sections, ids, at} = record;
+    let who = about ? person(client, about, raw) : staff ? person(client, staff) : null;
+    let embed = {
+        color, author: {name: who ? `${who.name} | ${title}` : title[0].toUpperCase() + title.slice(1), icon_url: who?.avatar},
+        description: sentence(record), thumbnail: who ? {url: who.avatar} : undefined, fields: [],
+        footer: {text: ids.filter(([label, id]) => label && id).map(([label, id]) => `ID ${label} : ${id}`).join(" | ")},
+        timestamp: new Date(at).toISOString()
+    };
+
+    let size = embed.author.name.length + embed.description.length + embed.footer.text.length;
+    for (let [label, value] of [["Raison", reason && inline(reason, 512)], ...sections]) {
+        if (!value) continue;
+        let isLong = value.length > MAX_FIELD && embed.description.length + label.length + value.length < MAX_DESCRIPTION;
+        if (!isLong) value = cut(value, MAX_FIELD);
+        if (size + label.length + value.length + 10 > MAX_EMBED || embed.fields.length === 20) break;
+        size += label.length + value.length + 10;
+        if (isLong) embed.description += `\n\n**${label}**\n${value}`; //Too long for a field
+        else embed.fields.push({name: label, value});
+    }
+    return {embed, size, channel: channelOf(client, record)};
 }
 
 function tick(client) {
@@ -584,7 +666,7 @@ function tick(client) {
 
     let shown = [...ripe.filter(record => record.type !== "audit"), ...ripe.filter(record => record.type === "audit")].filter(record => settle(client, record));
     for (const record of shown.sort((a, b) => a.at - b.at)) {
-        if (outbox.length < MAX_WAITING) outbox.push(toEmbed(record));
+        if (outbox.length < MAX_WAITING) outbox.push(toEmbed(client, record));
         else dropped++;
     }
     recent = recent.filter(record => now - record.at < RECENT);
@@ -601,29 +683,31 @@ async function send(client) {
     sending = true;
     try {
         while (outbox.length) {
-            let channel = client.channels.cache.get(config.serverLogs);
+            let id = outbox[0].channel, channel = client.channels.cache.get(id);
             if (!channel) {
-                outbox = [];
-                return warnOnce("channel", "salon " + config.serverLogs + " introuvable");
+                outbox = outbox.filter(item => item.channel !== id);
+                warnOnce("channel", "salon " + id + " introuvable");
+                continue;
             }
 
             let embeds = [], size = 0;
-            while (outbox.length && embeds.length < MAX_EMBEDS) {
-                size += outbox[0].title.length + outbox[0].description.length;
+            for (const item of outbox.filter(item => item.channel === id).slice(0, MAX_EMBEDS)) {
+                size += item.size;
                 if (size > MAX_CHARS) break;
-                embeds.push(outbox.shift());
+                embeds.push(item.embed);
             }
+            outbox = outbox.filter(item => !embeds.includes(item.embed));
             let missed = dropped;
             try {
                 await channel.send({
-                    content: missed ? `⚠️ ${missed} action(s) non affichée(s), trop d'un coup ou envoi impossible` : undefined,
+                    content: missed ? `${missed} action(s) non affichée(s), trop d'un coup ou envoi impossible` : undefined,
                     embeds, allowedMentions: {parse: []}
                 });
                 dropped -= missed;
                 warned.delete("send");
             } catch (error) {
                 dropped += embeds.length;
-                return warnOnce("send", "envoi impossible", error);
+                return warnOnce("send", "envoi impossible dans " + id, error);
             }
         }
     } finally {
