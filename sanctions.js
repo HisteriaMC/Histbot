@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const {ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, RESTJSONErrorCodes, TextInputBuilder, TextInputStyle} = require("discord.js");
 const config = require("./config.json");
 const appeal = require("./appeal");
+const bar = require("./bar");
 
 //Bans and mutes given by the bot. They are in the database, so the temporary ones end on time whatever happens
 //to the bot, and the members can appeal: with a modal for a mute, on the web page of appeal.js for a ban.
@@ -182,7 +183,7 @@ async function cancel(client, sanction) {
 function card(user, title, color, text, fields, ids) {
     let avatar = user.displayAvatarURL({size: 256});
     return {
-        author: {name: `${user.username} | ${title}`, icon_url: avatar}, color, description: text, thumbnail: {url: avatar},
+        author: {name: `${user.username} | ${title}`, icon_url: avatar}, color, description: text, thumbnail: {url: avatar}, image: bar(color),
         fields: fields.filter(({value}) => value), footer: {text: Object.entries(ids).filter(([, id]) => id).map(([label, id]) => `${label} : ${id}`).join(" | ")},
         timestamp: new Date().toISOString()
     };
@@ -191,7 +192,7 @@ function card(user, title, color, text, fields, ids) {
 //Embed for the member, in DM
 function notice(guild, title, color, fields, text) {
     return {
-        author: {name: guild.name, icon_url: guild.iconURL() ?? undefined}, title, color, description: text,
+        author: {name: guild.name, icon_url: guild.iconURL() ?? undefined}, title, color, description: text, image: bar(color),
         fields: fields.filter(({value}) => value), timestamp: new Date().toISOString()
     };
 }

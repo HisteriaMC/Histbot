@@ -1,5 +1,6 @@
 const {AuditLogEvent: Action, GuildAuditLogsEntry, PermissionFlagsBits} = require("discord.js");
 const config = require("./config.json");
+const bar = require("./bar");
 
 //Every action of the main server, in the config.serverLogs channel, or config.moderationLogs for the sanctions. Everything comes from the raw gateway packets:
 //they arrive before discord.js changes its cache, so what is about to change or disappear can still be read there,
@@ -638,7 +639,7 @@ function toEmbed(client, record) {
     let who = about ? person(client, about, raw) : staff ? person(client, staff) : null;
     let embed = {
         color, author: {name: who ? `${who.name} | ${title}` : title[0].toUpperCase() + title.slice(1), icon_url: who?.avatar},
-        description: sentence(record), thumbnail: who ? {url: who.avatar} : undefined, fields: [],
+        description: sentence(record), thumbnail: who ? {url: who.avatar} : undefined, fields: [], image: bar(color),
         footer: {text: ids.filter(([label, id]) => label && id).map(([label, id]) => `ID ${label} : ${id}`).join(" | ")},
         timestamp: new Date(at).toISOString()
     };
