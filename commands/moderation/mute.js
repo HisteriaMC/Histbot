@@ -1,37 +1,39 @@
-const {User} = require("discord.js");
 const {PermissionFlagsBits} = require("discord-api-types/v10");
+const sanctions = require("../../sanctions");
 
 module.exports.run = async(client, message, args) => {
-    if(!message.guild.members.cache.get(client.user.id).permissions.has(PermissionFlagsBits.ManageRoles)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
+    if(!message.guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
 
-    let muted = message.mentions.users.first();
-    if(!muted && args[0]) muted = message.guild.members.cache.get(args[0]);
+    let {target, seconds, reason, error} = sanctions.parse(args);
+    let muted = await sanctions.findMember(message.guild, target);
     if(!muted) return message.reply("Utilisateur introuvable.");
-    if(muted instanceof User) muted = message.guild.members.cache.get(muted.id);
 
-    let mutedrole = message.guild.roles.cache.find(r => r.name === "Muted");
+    if (muted.roles.highest.position >= message.member.roles.highest.position) return message.reply("Tu ne peux pas mute une personne avec un grade équivalent ou supérieur au tien !");
+    if(error) return message.reply(error);
+
+    let mutedrole = sanctions.mutedRole(message.guild);
     if(!mutedrole) return message.reply("Il n'y a pas de role Muted sur ce serveur :sob:");
+    if(muted.roles.cache.has(mutedrole.id)) return message.reply("Cet utilisateur est déjà mute.");
 
-    args = args.slice(1);//Enlever le pseudo des args
-    let muteReason = args.join(" ");
-    if(!muteReason) muteReason = "Aucune raison fournie";
+    let sanction = await sanctions.open(client, "mute", muted, message.author, seconds, reason);
+    try {
+        await muted.roles.add(mutedrole, sanctions.auditReason(sanction, message.author));
+    } catch (err) {
+        await sanctions.cancel(client, sanction);
+        return message.reply(`Désolé ${message.author} je ne peux pas mute cette personne erreur : ${err}`);
+    }
 
-    if(muted.roles.cache.get(mutedrole.id)) return message.reply("Cet utilisateur est déjà mute.");
-
-    await muted.send(`Vous avez été mute du serveur **${message.guild.name}** par **${message.author.username}** pour **${muteReason}**`)
-        .catch(error => {console.log("Impossible de dm le mute "+message.guild.name+" erreur : "+error)})
-
-    muted.roles.add(mutedrole).then(member => {
-        message.reply(`<a:angryping:752201991593394296> **${member.user.username}** a bien été mute par **${message.author.username}** pour **${muteReason}**.`);
-    }) .catch(err => {
-        message.reply(`Désolé ${message.author} je ne peux pas mute cette personne erreur : ${err}`);
-    })
+    let warned = await sanctions.warn(muted, sanction, message.author);
+    return message.reply({
+        content: `<a:angryping:752201991593394296> **${muted.user.username}** a bien été mute par **${message.author.username}** pour **${sanctions.cut(reason, 1000)}**` + sanctions.summary(sanction, warned),
+        allowedMentions: {parse: [], repliedUser: true}
+    });
 };
 
 module.exports.config = {
     name: "mute",
-    description: "Mute quelqu'un du serveur discord.",
-    format: "mute <user> [raison]",
+    description: "Mute quelqu'un du serveur discord, pour toujours ou pour un temps (30m, 12h, 7d, 2w, 1d12h).",
+    format: "mute <user> [durée] [raison]",
     canBeUseByBot: false,
     category: "Moderation",
     permission: PermissionFlagsBits.BanMembers,

@@ -1,27 +1,41 @@
-const {User} = require("discord.js");
 const {PermissionFlagsBits} = require("discord-api-types/v10");
+const sanctions = require("../../sanctions");
 
 module.exports.run = async(client, message, args) => {
-    if(!message.guild.members.cache.get(client.user.id).permissions.has(PermissionFlagsBits.ManageRoles)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
+    if(!message.guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
 
-    let unmuted = message.mentions.users.first();
-    if(!unmuted && args[0]) unmuted = message.guild.members.cache.get(args[0]);
-    if(!unmuted) return message.reply("Utilisateur introuvable.");
-    if(unmuted instanceof User) unmuted = message.guild.members.cache.get(unmuted.id);
+    let {target} = sanctions.parse(args);
+    let id = sanctions.userId(target);
+    if(!id) return message.reply("Utilisateur introuvable.");
+    //Can have left the server: closing the mute prevents it from being given back when they return
+    let unmuted = await sanctions.findMember(message.guild, target);
 
-    let mutedrole = message.guild.roles.cache.find(r => r.name === "Muted");
-    if(!mutedrole) return message.reply("Il n'y a pas de role Muted sur ce serveur :sob:");
+    let mutedrole = sanctions.mutedRole(message.guild);
+    if(unmuted && !mutedrole) return message.reply("Il n'y a pas de role Muted sur ce serveur :sob:");
 
-    if(!unmuted.roles.cache.has(mutedrole.id)) return message.reply("Cette utilisateur n'est pas mute.");
+    let hasRole = unmuted?.roles.cache.has(mutedrole.id) ?? false;
+    if(hasRole) {
+        try {
+            await unmuted.roles.remove(mutedrole, `Bot Histeria | Unmute par ${message.author.username}`);
+        } catch (err) {
+            return message.reply(`Désolé ${message.author} je ne peux pas unmute cette personne parce que : ${err}`);
+        }
+    }
+
+    let closed = 0;
+    let warning = "";
+    try {
+        closed = await sanctions.close(client, message.guild.id, id, "mute");
+    } catch (error) {
+        console.error("Unmute de " + id + " : " + error.message);
+        warning = "\n⚠️ La base de données ne répond pas : s'il quitte le serveur et revient, il pourrait être mute à nouveau.";
+    }
+    if(!hasRole && !closed) return message.reply((unmuted ? "Cet utilisateur n'est pas mute." : "Utilisateur introuvable.") + warning);
+    if(!unmuted) return message.reply("Cette personne n'est plus sur le serveur, elle ne sera plus mute à son retour.");
 
     await unmuted.send(`Vous avez été unmute du serveur **${message.guild.name}** par **${message.author.username}** <a:OUI:702130016850411610>`)
-        .catch(error => {console.log("Impossible de dm le unmute "+message.guild.name+" erreur : "+error)})
-
-    unmuted.roles.remove(mutedrole).then(member => {
-        message.reply(`<a:OUI:702130016850411610> **${member.user.username}** a bien été unmute par **${message.author.username}**`);
-    }) .catch(err => {
-        message.reply(`Désolé ${message.author} je ne peux pas unmute cette personne parce que : ${err}`);
-    })
+        .catch(error => {console.log("Impossible de dm le unmute "+message.guild.name+" erreur : "+error)});
+    return message.reply(`<a:OUI:702130016850411610> **${unmuted.user.username}** a bien été unmute par **${message.author.username}**` + warning);
 };
 
 module.exports.config = {
