@@ -9,7 +9,7 @@ module.exports.run = async(client, message, args) => {
     if(!message.guild.members.me.permissions.has(PermissionFlagsBits.BanMembers)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
 
     let {target, seconds, reason, error} = sanctions.parse(args);
-    let banned = await sanctions.findMember(message.guild, target);
+    let banned = await sanctions.findMember(message.guild, target).catch(() => null);
     if(!banned) return message.reply("Utilisateur introuvable.");
 
     if (banned.roles.highest.position >= message.member.roles.highest.position) return message.reply("Tu ne peux pas bannir une personne avec un grade équivalent ou supérieur au tien !");

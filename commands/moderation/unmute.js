@@ -8,7 +8,12 @@ module.exports.run = async(client, message, args) => {
     let id = sanctions.userId(target);
     if(!id) return message.reply("Utilisateur introuvable.");
     //Can have left the server: closing the mute prevents it from being given back when they return
-    let unmuted = await sanctions.findMember(message.guild, target);
+    let unmuted;
+    try {
+        unmuted = await sanctions.findMember(message.guild, target);
+    } catch (err) {
+        return message.reply(`Discord ne répond pas, réessaie dans un instant : ${err}`);
+    }
 
     let mutedrole = sanctions.mutedRole(message.guild);
     if(unmuted && !mutedrole) return message.reply("Il n'y a pas de role Muted sur ce serveur :sob:");

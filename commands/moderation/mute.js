@@ -5,7 +5,7 @@ module.exports.run = async(client, message, args) => {
     if(!message.guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
 
     let {target, seconds, reason, error} = sanctions.parse(args);
-    let muted = await sanctions.findMember(message.guild, target);
+    let muted = await sanctions.findMember(message.guild, target).catch(() => null);
     if(!muted) return message.reply("Utilisateur introuvable.");
 
     if (muted.roles.highest.position >= message.member.roles.highest.position) return message.reply("Tu ne peux pas mute une personne avec un grade équivalent ou supérieur au tien !");

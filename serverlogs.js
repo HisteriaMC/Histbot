@@ -549,9 +549,10 @@ function settle(client, record) {
         let [action, same] = MATCHES[record.type];
         let entries = recent.filter(other => other.type === "audit" && other.action === action && !other.used && same(record, other));
         //Somebody is only named when no other action could be the one of the entry. Otherwise the entry is shown apart
-        if (entries.length === 1 && recent.filter(other => other.type === record.type && same(other, entries[0])).length === 1) {
+        //A record that is not shown leaves its entry alone, or nothing would be logged at all
+        if (record.lines && entries.length === 1 && recent.filter(other => other.type === record.type && same(other, entries[0])).length === 1) {
             entries[0].used = true;
-            record.lines?.unshift(...entries[0].by);
+            record.lines.unshift(...entries[0].by);
         }
     }
     return Boolean(record.lines);

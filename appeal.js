@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const http = require("node:http");
 const net = require("node:net");
 const {escapeMarkdown, RESTJSONErrorCodes} = require("discord.js");
@@ -16,11 +17,14 @@ const UNVERIFIED_DELAY = 7 * 24 * 3600;
 const WEBHOOK_TIMEOUT = 8000;
 const ORIGIN = new URL(config.appeal.url).origin;
 
-//[requests, seconds]. The first two are for each IP, the others for everyone: they protect Discord
+const UNVERIFIED_MAX = 3; //For each banned user during this delay, from different people
+
+//[requests, seconds]. The first three are for each IP, the others for everyone: they protect Discord
 const LIMITS = {
     page: [60, 60],
     post: [10, 600],
-    lookup: [100, 3600],
+    lookup: [5, 3600],
+    allLookups: [600, 3600],
     unverified: [20, 3600],
     verified: [60, 3600]
 };
@@ -80,6 +84,8 @@ async function send(sanction, user, text, verified) {
                 timestamp: new Date().toISOString()
             }]
         })
+    }).catch(error => {
+        throw new Error("webhook injoignable (" + (error.code ?? error.name) + ")"); //The original message contains its secret URL
     });
     if (!response.ok) throw new Error("le webhook a répondu " + response.status);
 }
@@ -105,14 +111,23 @@ async function appealSanction(client, sanction, user, text) {
             .catch(error => console.error("Appel de la sanction " + sanction.id + " à rouvrir : " + error.message));
         throw error;
     }
+    await confirm(client, "UPDATE `sanction` SET `appeal_sent` = 1 WHERE `id` = ?", [sanction.id]);
     return true;
 }
 
-//Same without the link. Counted apart: someone else may have sent it, the real one keeps their verified appeal
-async function appealBan(client, ban, text) {
+//Already sent: an error here must not make the member send it again
+async function confirm(client, sql, params) {
+    await query(client.mysqldiscord, sql, params).catch(error => console.error("Confirmation d'un appel : " + error.message));
+}
+
+//Same without the link. Counted apart: someone else may have sent it, the real one keeps their verified appeal.
+//Several people can write for the same user, or a stranger could take the place of the banned member
+async function appealBan(client, ban, text, ip) {
     let at = now();
+    let sender = crypto.createHmac("sha256", hidden.appealWebhook).update(ip).digest("hex").slice(0, 16); //Not the address itself
     await query(client.mysqldiscord, "DELETE FROM `unverifiedAppeal` WHERE `sent_at` <= ?", [at - UNVERIFIED_DELAY]);
-    let claim = await query(client.mysqldiscord, "INSERT IGNORE INTO `unverifiedAppeal` (`user`, `sent_at`) VALUES (?, ?)", [ban.user.id, at]);
+    let claim = await query(client.mysqldiscord, "INSERT IGNORE INTO `unverifiedAppeal` (`user`, `sender`, `sent_at`) " +
+        "SELECT ?, ?, ? FROM DUAL WHERE (SELECT COUNT(*) FROM `unverifiedAppeal` WHERE `user` = ?) < ?", [ban.user.id, sender, at, ban.user.id, UNVERIFIED_MAX]);
     if (!claim.affectedRows) return false;
 
     try {
@@ -121,10 +136,11 @@ async function appealBan(client, ban, text) {
             [config.serverId, ban.user.id]);
         await send(rows[0] ?? {type: "ban", reason: ban.reason}, ban.user, text, false);
     } catch (error) {
-        await query(client.mysqldiscord, "DELETE FROM `unverifiedAppeal` WHERE `user` = ? AND `sent_at` = ?", [ban.user.id, at])
+        await query(client.mysqldiscord, "DELETE FROM `unverifiedAppeal` WHERE `user` = ? AND `sender` = ?", [ban.user.id, sender])
             .catch(error => console.error("Appel de " + ban.user.id + " à rouvrir : " + error.message));
         throw error;
     }
+    await confirm(client, "UPDATE `unverifiedAppeal` SET `sent` = 1 WHERE `user` = ? AND `sender` = ?", [ban.user.id, sender]);
     return true;
 }
 
@@ -132,10 +148,12 @@ async function appealBan(client, ban, text) {
  * Anti-spam
  * ------------------------------------------------------------------ */
 
-let counters = new Map();
+let ipCounters = new Map();
+let globalCounters = new Map(); //Apart: the visitors must not be able to push them out
 
 function allow(limit, key = "") {
     let [max, seconds] = LIMITS[limit];
+    let counters = key ? ipCounters : globalCounters;
     key = limit + " " + key;
     let counter = counters.get(key);
     if (!counter || counter.end <= Date.now()) {
@@ -281,10 +299,11 @@ async function handlePost(client, req, res, ip) {
             let member = await client.users.fetch(sanction.user).catch(() => ({id: sanction.user, username: "Pseudo inconnu"}));
             sent = await appealSanction(client, sanction, member, text);
         } else {
-            if (!allow("lookup")) throw new Error("trop de vérifications en une heure");
+            if (!allow("lookup", ip)) return refuse(429, {form: "Trop d'essais, réessayez dans une heure."}, {"Retry-After": LIMITS.lookup[1]});
+            if (!allow("allLookups")) throw new Error("trop de vérifications en une heure");
             let ban = await fetchBan(client, user);
             if (!ban) return refuse(400, {user: "Ce compte n'est pas banni du serveur Discord Histeria."});
-            sent = await appealBan(client, ban, text);
+            sent = await appealBan(client, ban, text, ip);
         }
         return reply(req, res, 200, sent ? page.sent() : page.already(sanction !== null));
     } catch (error) {
@@ -303,8 +322,14 @@ async function start(client) {
     if (!enabled()) return console.warn("Appels désactivés : il manque appealWebhook dans hidden.json");
     await query(client.mysqldiscord,
         "CREATE TABLE IF NOT EXISTS `unverifiedAppeal` (" +
-        "`user` VARCHAR(20) NOT NULL PRIMARY KEY, " +
-        "`sent_at` INT NOT NULL) DEFAULT CHARSET=utf8mb4");
+        "`user` VARCHAR(20) NOT NULL, " +
+        "`sender` CHAR(16) NOT NULL, " +
+        "`sent_at` INT NOT NULL, " +
+        "`sent` TINYINT NOT NULL DEFAULT 0, " +
+        "PRIMARY KEY (`user`, `sender`)) DEFAULT CHARSET=utf8mb4");
+    //The bot stopped while sending them: nobody knows if they arrived, better twice than never
+    await query(client.mysqldiscord, "UPDATE `sanction` SET `appealed_at` = NULL WHERE `appealed_at` IS NOT NULL AND `appeal_sent` = 0");
+    await query(client.mysqldiscord, "DELETE FROM `unverifiedAppeal` WHERE `sent` = 0");
 
     server = http.createServer({requestTimeout: 10000, headersTimeout: 5000, connectionsCheckingInterval: 5000, maxHeaderSize: 8192}, (req, res) => {
         res.on("error", () => {}); //The client left

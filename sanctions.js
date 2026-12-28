@@ -43,7 +43,9 @@ function ensureTables(client) {
         "`expire` INT NULL, " + //NULL: permanent
         "`active` TINYINT NOT NULL DEFAULT 1, " +
         "`token` CHAR(32) NOT NULL UNIQUE, " + //Of the appeal link
+        "`applied_at` INT NOT NULL, " + //Last time the bot gave the role of a mute
         "`appealed_at` INT NULL, " +
+        "`appeal_sent` TINYINT NOT NULL DEFAULT 0, " + //0 while Discord has not accepted the appeal
         "INDEX (`guild`, `user`), " +
         "INDEX (`active`, `expire`)) DEFAULT CHARSET=utf8mb4"
     );
@@ -68,6 +70,11 @@ function closeOne(client, sanction) {
  * Used by the commands
  * ------------------------------------------------------------------ */
 
+function startsWithDuration(text) {
+    let [first, next = ""] = text.trim().split(/\s+/);
+    return DURATION.test(first) || (/^\d+$/.test(first) && LIKE_UNIT.test(next));
+}
+
 //"7d spam" gives the seconds (null: permanent) and the reason, or the error to show
 function parseDuration(text) {
     let [, first, rest] = text.trim().match(/^(\S*)\s*([\s\S]*)$/);
@@ -77,6 +84,8 @@ function parseDuration(text) {
     if (DURATION.test(first)) {
         let seconds = 0;
         for (const [, count, unit] of first.matchAll(new RegExp(`(\\d+)(${UNIT})`, "gi"))) seconds += count * SECONDS[unit[0].toLowerCase()];
+        //"1d 12h" must not become one day with "12h" as its reason
+        if (startsWithDuration(rest)) return {error: "Écris la durée en un seul morceau, par exemple `1d12h`. Si c'est la raison qui commence par une durée, mets un mot avant."};
         if (seconds > 0 && seconds <= MAX_DURATION) return {seconds, reason: rest};
         return {error: "La durée va de 1 minute à 5 ans. Sans durée, la sanction est définitive."};
     }
@@ -102,9 +111,14 @@ function userId(target) {
     return target.match(/^(?:<@!?(\d{17,20})>|(\d{17,20}))$/)?.slice(1).find(Boolean) ?? null;
 }
 
+//Null if they are not on the server, throws if Discord can't tell
 async function findMember(guild, target) {
     let id = userId(target);
-    return id ? guild.members.fetch(id).catch(() => null) : null;
+    if (!id) return null;
+    return guild.members.fetch(id).catch(error => {
+        if (GONE.includes(error.code)) return null;
+        throw error;
+    });
 }
 
 //Never cuts an emoji in two: Discord.js can't encode half of one in the audit log reason
@@ -133,17 +147,20 @@ function auditReason(sanction, moderator) {
 async function open(client, type, member, moderator, seconds, reason) {
     let sanction = {
         id: null, guild: member.guild.id, user: member.id, type: type, reason: reason, moderator: moderator.id,
-        created_at: now(), expire: seconds ? now() + seconds : null, token: crypto.randomBytes(16).toString("hex")
+        created_at: now(), applied_at: now(), expire: seconds ? now() + seconds : null, token: crypto.randomBytes(16).toString("hex")
     };
 
     let timeout;
+    let saving = save(client, sanction);
     try {
         sanction.id = await Promise.race([
-            save(client, sanction),
+            saving,
             new Promise((resolve, reject) => timeout = setTimeout(() => reject(new Error("pas de réponse")), DATABASE_TIMEOUT))
         ]);
     } catch (error) {
         console.error("Enregistrement d'une sanction : " + error.message);
+        //The moderator is told that it is not recorded: if the database answers later, it must not be
+        saving.then(id => closeOne(client, {id})).catch(() => {});
     }
     clearTimeout(timeout);
     return sanction;
@@ -267,6 +284,7 @@ async function start(client) {
     await ensureTables(client);
     await appeal.start(client);
     await liftExpired(client);
+    await checkMutes(client);
 }
 
 //Leaving the server removes the roles, coming back must not end the mute
@@ -275,7 +293,39 @@ async function onMemberAdd(client, member) {
         "SELECT `id` FROM `sanction` WHERE `guild` = ? AND `user` = ? AND `type` = 'mute' AND `active` = 1 AND (`expire` IS NULL OR `expire` > ?)",
         [member.guild.id, member.id, now()]);
     let role = mutedRole(member.guild);
-    if (rows.length && role) await member.roles.add(role, `Bot Histeria | Toujours mute (#${rows[0].id})`);
+    if (rows.length && role) await muteAgain(client, member, role, rows[0].id);
+}
+
+async function muteAgain(client, member, role, id) {
+    await member.roles.add(role, `Bot Histeria | Toujours mute (#${id})`);
+    await query(client.mysqldiscord, "UPDATE `sanction` SET `applied_at` = ? WHERE `id` = ?", [now(), id]);
+}
+
+//What happened while the bot was down: role removed by hand, or lost by leaving and coming back.
+//It also puts the muted members in the cache, without which Discord.js doesn't tell when their roles change
+async function checkMutes(client) {
+    let rows = await query(client.mysqldiscord, "SELECT `id`, `guild`, `user`, `applied_at` FROM `sanction` WHERE `type` = 'mute' AND `active` = 1 AND `applied_at` < ?",
+        [now() - 60]); //The role of a new one may not be there yet
+    for (const guild of client.guilds.cache.values()) {
+        let mutes = rows.filter(row => row.guild === guild.id);
+        let role = mutedRole(guild);
+        if (!role || !guild.available) continue;
+
+        for (let i = 0; i < mutes.length; i += 100) { //Limit of Discord
+            let part = mutes.slice(i, i + 100);
+            try {
+                let members = await guild.members.fetch({user: part.map(({user}) => user)});
+                for (const {id, user, applied_at} of part) {
+                    let member = members.get(user);
+                    if (!member || member.roles.cache.has(role.id)) continue;
+                    if (member.joinedTimestamp / 1000 > applied_at) await muteAgain(client, member, role, id);
+                    else await closeOne(client, {id});
+                }
+            } catch (error) {
+                console.error("Vérification des mutes de " + guild.name + " : " + error);
+            }
+        }
+    }
 }
 
 //Role removed by hand: the mute is over, it must not come back when they rejoin
