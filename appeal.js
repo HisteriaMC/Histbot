@@ -75,7 +75,7 @@ async function send(sanction, user, text, verified) {
                 description: "```\n" + text.replaceAll("`", "'") + "\n```",
                 fields: [
                     field("Membre", `<@${user.id}> **${escapeMarkdown(user.username)}**\n\`${user.id}\``),
-                    field("Identité", verified ? "✅ Vérifiée" : "⚠️ **Non vérifiée** : envoyé sans le lien reçu en DM, ce n'est peut-être pas le membre banni"),
+                    field("Identité", verified ? "Vérifiée" : "**Non vérifiée** : envoyé sans le lien reçu en DM, ce n'est peut-être pas le membre banni"),
                     field("Raison", escapeMarkdown(sanction.reason || "Aucune raison fournie"), false),
                     field("Modérateur", sanction.moderator ? `<@${sanction.moderator}>` : "Inconnu, voir le journal d'audit"),
                     field("Depuis", date(sanction.created_at, "Inconnu")),

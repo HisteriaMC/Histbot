@@ -33,14 +33,17 @@ module.exports.run = async(client, message, args) => {
         closed = await sanctions.close(client, message.guild.id, id, "mute");
     } catch (error) {
         console.error("Unmute de " + id + " : " + error.message);
-        warning = "\n⚠️ La base de données ne répond pas : s'il quitte le serveur et revient, il pourrait être mute à nouveau.";
+        warning = "La base de données ne répond pas : après avoir quitté puis rejoint le serveur, cette personne pourrait être mute à nouveau.";
     }
-    if(!hasRole && !closed) return message.reply((unmuted ? "Cet utilisateur n'est pas mute." : "Utilisateur introuvable.") + warning);
+    if(!hasRole && !closed) return message.reply((unmuted ? "Cet utilisateur n'est pas mute." : "Utilisateur introuvable.") + (warning && "\n" + warning));
     if(!unmuted) return message.reply("Cette personne n'est plus sur le serveur, elle ne sera plus mute à son retour.");
 
-    await unmuted.send(`Vous avez été unmute du serveur **${message.guild.name}** par **${message.author.username}** <a:OUI:702130016850411610>`)
+    let warned = await unmuted.send({embeds: [sanctions.notice(message.guild, "Vous n'êtes plus mute", sanctions.COLORS.lifted, [{name: "Modérateur", value: message.author.username}])]})
         .catch(error => {console.log("Impossible de dm le unmute "+message.guild.name+" erreur : "+error)});
-    return message.reply(`<a:OUI:702130016850411610> **${unmuted.user.username}** a bien été unmute par **${message.author.username}**` + warning);
+    return message.reply(sanctions.answer(sanctions.card(unmuted.user, "unmute", sanctions.COLORS.lifted, `${unmuted} a été unmute par ${message.author}`, [
+        {name: "Message privé", value: warned ? "Envoyé" : "Non envoyé, ses messages privés sont fermés"},
+        {name: "Attention", value: warning}
+    ], {"ID utilisateur": id, "ID staff": message.author.id})));
 };
 
 module.exports.config = {

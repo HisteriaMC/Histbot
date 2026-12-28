@@ -1,4 +1,5 @@
 const {User} = require("discord.js");
+const sanctions = require("../../sanctions");
 const {PermissionFlagsBits} = require("discord-api-types/v10");
 
 module.exports.run = async(client, message, args) => {
@@ -16,12 +17,15 @@ module.exports.run = async(client, message, args) => {
     if(!kickReason) kickReason = "Aucune raison fournie";
     if(!kicked.kickable) return message.reply(`Je ne peut pas ban <@${kicked.id}> parce que c'est une personne plus puissante que moi :sob:`)
 
-    await kicked.send(`Vous avez été kick du serveur **${message.guild.name}** par **${message.author.username}** pour **${kickReason}** <:JeuMeuBanneu:740126520533844049>`)
+    let reason = {name: "Raison", value: sanctions.cut(kickReason, 1000)};
+    let warned = await kicked.send({embeds: [sanctions.notice(message.guild, "Vous avez été expulsé", sanctions.COLORS.kick, [reason, {name: "Modérateur", value: message.author.username}])]})
         .catch(error => {console.log("Impossible de dm le kick "+message.guild.name+" erreur : "+error)})
 
     setTimeout(() => {
-        kicked.kick({reason: "Bot Histeria | " + kickReason}).then(member => {
-        message.reply(`<:JeuMeuBanneu:740126520533844049> **${member.user.username}** a bien été kick par **${message.author.username}** pour **${kickReason}**.`);
+        kicked.kick(sanctions.cut(`Bot Histeria | Par ${message.author.username} | ${kickReason}`, 512)).then(member => {
+        message.reply(sanctions.answer(sanctions.card(member.user, "expulsé", sanctions.COLORS.kick, `${member} a été expulsé par ${message.author}`, [
+            reason, {name: "Message privé", value: warned ? "Envoyé" : "Non envoyé, ses messages privés sont fermés"}
+        ], {"ID utilisateur": member.id, "ID staff": message.author.id})));
     }) .catch(err => {
         message.reply(`Désolé ${message.author} je ne peux pas kick cette personne parce que : ${err}`);
     })}, 2000);
