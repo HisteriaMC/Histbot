@@ -1,6 +1,5 @@
 const {AuditLogEvent: Action, GuildAuditLogsEntry, PermissionFlagsBits} = require("discord.js");
 const config = require("./config.json");
-const bar = require("./bar");
 
 //Every action of the main server, in the config.serverLogs channel, or config.moderationLogs for the sanctions. Everything comes from the raw gateway packets:
 //they arrive before discord.js changes its cache, so what is about to change or disappear can still be read there,
@@ -631,6 +630,11 @@ function channelOf(client, record) {
         warnOnce("moderation", "salon " + config.moderationLogs + " introuvable, les sanctions vont dans l'autre");
     }
     return config.serverLogs;
+}
+
+//Separates the embed from its footer, and gives the same width to all of them
+function bar(color) {
+    return {url: `https://singlecolorimage.com/get/${color.toString(16).padStart(6, "0")}/3763x40`};
 }
 
 //Returns the embed and its size, as Discord counts it
