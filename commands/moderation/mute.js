@@ -2,7 +2,7 @@ const {PermissionFlagsBits} = require("discord-api-types/v10");
 const sanctions = require("../../sanctions");
 
 module.exports.run = async(client, message, args) => {
-    if(!message.guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
+    if(!message.guild.members.me.permissions.has(PermissionFlagsBits.MuteMembers)) return message.channel.send("Je n'ai pas la permission !").catch(console.error);
 
     let {target, seconds, reason, error} = sanctions.parse(args);
     let muted = await sanctions.findMember(message.guild, target).catch(() => null);
